@@ -20,7 +20,11 @@ elif SQLALCHEMY_DATABASE_URL.startswith("postgresql://"):
     SQLALCHEMY_DATABASE_URL = "postgresql+psycopg2://" + SQLALCHEMY_DATABASE_URL[len("postgresql://"):]
 
 # Tạo Engine (Động cơ kết nối)
-engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+_engine_kwargs = {"pool_pre_ping": True}
+if not SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+    # Neon Serverless PostgreSQL closes idle connections; recycle proactively on 24/7 cloud hosts.
+    _engine_kwargs["pool_recycle"] = 240
+engine = create_engine(SQLALCHEMY_DATABASE_URL, **_engine_kwargs)
 
 # Tạo Session (Phiên làm việc với database)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

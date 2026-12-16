@@ -38,7 +38,7 @@ from .sensor_validation import quality_problems, utc
 
 
 API_ROOT = Path(__file__).resolve().parents[2]
-UPLOAD_DIR = API_ROOT / "uploads" / "camera"
+UPLOAD_DIR = Path(os.getenv("CAMERA_UPLOAD_DIR", str(API_ROOT / "uploads" / "camera")))
 DATASET_DIR = API_ROOT / "data" / "chili_plant_disease"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")

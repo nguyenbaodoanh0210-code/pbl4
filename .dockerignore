@@ -1,0 +1,44 @@
+# VCS, IDE, caches, and non-API workspaces
+.git/
+.gitignore
+.vscode/
+.agents/
+.taste-skill/
+mobile/
+hardware/
+docs/
+*.bat
+*.session.sql
+*.log
+
+# Python & Node caches / virtualenvs
+**/venv/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/node_modules/
+*.py[cod]
+
+# Secrets and local runtime state (NEVER copy into Docker image)
+api/.env
+api/.env.*
+!api/.env.example
+api/.runtime/
+frontend/.env
+frontend/.env.*
+
+# Heavy local datasets, tests, training scripts, and research artifacts
+api/data/
+api/tests/
+api/scripts/
+api/migrations/
+api/uploads/camera/*
+!api/uploads/camera/.gitkeep
+api/ml_models/irrigation/
+api/ml_models/research/
+api/ml_models/vision_runs/
+api/ml_models/legacy/
+api/ml_models/chili_disease_model*
+api/ml_models/*.log
+frontend/tests/

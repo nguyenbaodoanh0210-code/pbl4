@@ -1,0 +1,42 @@
+# Render Blueprint for PBL4 Smart Outdoor Garden (HTTPS API + Web Dashboard)
+# Docs: docs/DEPLOY_HTTPS.md
+# Note: Free plan (512 MB RAM) runs with INSTALL_VISION=false (all sensors, pump,
+# auth, web, and mobile features work; TensorFlow disease inference requires >= 2 GB RAM).
+services:
+  - type: web
+    name: pbl4-greenhouse-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: free
+    numInstances: 1
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_TOKEN_SECRET
+        sync: false
+      - key: ADMIN_API_TOKEN
+        sync: false
+      - key: DEVICE_INGEST_TOKEN
+        sync: false
+      - key: DEMO_MODE
+        value: "false"
+      - key: MQTT_BROKER
+        value: "test.mosquitto.org"
+      - key: MQTT_PORT
+        value: "1883"
+      - key: MQTT_TOPIC
+        value: "smart_greenhouse/24T_Nhat1/sensors"
+      - key: MQTT_TLS
+        value: "false"
+      - key: MQTT_USERNAME
+        sync: false
+      - key: MQTT_PASSWORD
+        sync: false
+      - key: ENABLE_MQTT_WORKER
+        value: "true"

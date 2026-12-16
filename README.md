@@ -42,6 +42,12 @@ pbl4/
 
 ## Chạy nhanh
 
+Để chạy với phần cứng, sau khi chuẩn bị môi trường và database, mở `CHAY_WEB.bat` ở thư mục gốc. File này phục vụ cả web/API cổng 8000 và khởi động một bộ nhận MQTT kèm kiểm tra hạn dừng bơm. Không mở thêm worker riêng. Xem [hướng dẫn phần cứng](hardware/README.md) để chọn ESP32-S3 hoặc AI-Thinker, cấu hình thiết bị và kiểm tra kết nối.
+
+Để triển khai cố định qua **HTTPS 24/7 trên Cloud** (Render, Hugging Face Spaces, Railway) dùng chung cho Web, Android (`mobile/`) và iPhone mà không cần bật laptop, xem [hướng dẫn triển khai HTTPS](docs/DEPLOY_HTTPS.md). Xem thêm [hướng dẫn app điện thoại](mobile/README.md).
+
+Các lệnh dưới đây dành cho phát triển web/API riêng; mặc định không bật bộ nhận phần cứng.
+
 1. Cấu hình `api/.env` từ `api/.env.example` (không commit thông tin đăng nhập/token).
 2. Áp dụng migration & seed dữ liệu mẫu:
    ```powershell
