@@ -142,7 +142,7 @@ export async function deleteGardenArea(gardenId, areaId) {
 
 export async function loadCameraLogs(gardenId, limit = 30) {
   const qs = gardenId ? `?greenhouse_id=${encodeURIComponent(gardenId)}&limit=${limit}` : `?limit=${limit}`;
-  return (await apiRequest('/api/camera/logs' + qs)).map(normalizeCameraResult);
+  return (await apiRequest('/api/camera/logs' + qs, { signal: AbortSignal.timeout(10000) })).map(normalizeCameraResult);
 }
 
 export async function uploadDiagnose(formData) {

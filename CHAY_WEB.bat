@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 title Smart Outdoor Garden - Web Server
+setlocal
 cd /d "%~dp0"
 
 echo =====================================================================
@@ -30,11 +31,21 @@ echo     - Email:    demo@smartgreenhouse.local
 echo     - Mat khau: Demo@12345678
 echo.
 echo =====================================================================
+echo MQTT receiver va bo kiem tra dung bom se chay cung Web Server.
+echo Khong mo them app.mqtt_client/app.irrigation_worker rieng.
+echo Kiem tra ket noi: http://localhost:8000/health?check_hardware=true
 echo Dang khoi dong Web Server tren cong 8000 (0.0.0.0)...
 echo Nhan Ctrl + C de dung server.
 echo =====================================================================
 echo.
 
 cd api
+if not exist ".\venv\Scripts\python.exe" (
+    echo Chua co api\venv. Hay cai moi truong API theo README truoc.
+    pause
+    exit /b 1
+)
+set ENABLE_MQTT_WORKER=true
 .\venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 pause
+endlocal

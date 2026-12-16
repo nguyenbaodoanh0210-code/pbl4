@@ -19,7 +19,7 @@ import {
   updatePumpControl,
   uploadDiagnose,
 } from '../models/apiClient.js';
-import { captureAndWait } from '../models/cameraWorkflow.js';
+import { captureAndWait, createCameraHistoryPoller } from '../models/cameraWorkflow.js';
 import {
   PAGES,
   PAGE_DESCRIPTIONS,
@@ -53,6 +53,31 @@ let navButtons;
 let profileToggleEl;
 let profilePanelEl;
 
+const cameraHistoryPoller = createCameraHistoryPoller({
+  getContext: () => ({ page: state.user ? state.page : '', token: state.token,
+    gardenId: state.greenhouseId, busy: state.isScanning || state.cameraTriggerBusy ||
+      state.diagnosisLoading || state.cameraLogsLoading ||
+      Boolean(document.querySelector('#diagnose-file')?.files?.length) }),
+  loadLogs: gardenId => loadCameraLogs(gardenId, 30),
+  onLogs: logs => {
+    if (JSON.stringify(logs) === JSON.stringify(state.cameraLogs)) return;
+    const oldTop = state.cameraLogs[0]?.log_id;
+    const selected = state.diagnosisResult?.log_id;
+    state.cameraLogs = logs;
+    // Preserve a historical photo explicitly opened by the user.
+    if (!selected || selected === oldTop) state.diagnosisResult = logs[0] || null;
+    else state.diagnosisResult = logs.find(log => log.log_id === selected) || state.diagnosisResult;
+    render();
+  },
+  onError: error => {
+    if (handleAuthExpiry(error)) {
+      cameraHistoryPoller.stop();
+      writeRoute(true);
+      render();
+    }
+  },
+});
+
 function setProfileOpen(open) {
   if (open) profilePanelEl.innerHTML = renderUserPanelMarkup();
   profilePanelEl.hidden = !open;
@@ -85,6 +110,8 @@ function renderHeader() {
 }
 
 export function render() {
+  if (state.user && state.page === 'camera') cameraHistoryPoller.start();
+  else cameraHistoryPoller.stop();
   if (!state.user) {
     appShellEl.classList.add('auth-mode');
     authScreenEl.hidden = false;
@@ -202,6 +229,7 @@ export function render() {
     '<div class="page-status"><span aria-hidden="true">◷</span> Dữ liệu quan trắc · UTC+7</div>' +
     '</div>' +
     body;
+  if (state.page === 'camera') setupDropzone();
 }
 
 export function navigateRoute(update, { replace = false, scroll = true } = {}) {
@@ -315,9 +343,13 @@ async function loadCameraHistory() {
   render();
   try {
     const logs = await loadCameraLogs(gardenId, 30);
-    if (state.greenhouseId === gardenId && state.token === userToken) state.cameraLogs = logs;
+    if (state.greenhouseId === gardenId && state.token === userToken) {
+      state.cameraLogs = logs;
+      if (!state.diagnosisResult) state.diagnosisResult = logs[0] || null;
+    }
   } catch (err) {
-    state.cameraLogsError = err.message || 'Không tải được lịch sử chẩn đoán.';
+    if (state.greenhouseId === gardenId && state.token === userToken)
+      state.cameraLogsError = err.message || 'Không tải được lịch sử chẩn đoán.';
   } finally {
     state.cameraLogsLoading = false;
     render();
@@ -420,7 +452,8 @@ function setupDropzone() {
   const dropzone = document.querySelector('#upload-dropzone');
   const fileInput = document.querySelector('#diagnose-file');
   const preview = document.querySelector('#upload-preview');
-  if (!dropzone || !fileInput) return;
+  if (!dropzone || !fileInput || dropzone.dataset.initialized) return;
+  dropzone.dataset.initialized = 'true';
 
   dropzone.addEventListener('click', () => fileInput.click());
   dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });

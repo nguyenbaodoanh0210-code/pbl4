@@ -47,3 +47,7 @@ api/data/irrigation/external/
 hardware/nodemcu_v2/config.h
 hardware/esp32_cam/config.h
 .taste-skill/
+api/data/vision_external/
+api/.runtime/
+api/ml_models/vision_runs/
+api/ml_models/*.log

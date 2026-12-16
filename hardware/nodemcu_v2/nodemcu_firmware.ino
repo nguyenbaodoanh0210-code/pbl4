@@ -6,7 +6,11 @@
 #include <DHT.h>
 #include <Ticker.h>
 #include <time.h>
+#ifdef PBL4_COMPILE_CHECK
+#include "config.example.h"
+#else
 #include "config.h"
+#endif
 #include "sensor_adapter.h"
 
 DHT dht(D4, DHT22);
@@ -107,7 +111,7 @@ void loop() {
     float temp = dht.readTemperature(), humidity = dht.readHumidity();
     time_t now = time(nullptr);
     // Missing hardware is missing data, never zero or guessed moisture.
-    if (!isfinite(soil) || !isfinite(lux) || !isfinite(temp) || !isfinite(humidity) || now < 1700000000) return;
+    if (!isfinite(temp) || !isfinite(humidity) || now < 1700000000) return;
     char timestamp[30];
     struct tm value;
     gmtime_r(&now, &value);
@@ -118,8 +122,13 @@ void loop() {
     msg["timestamp"] = timestamp;
     msg["temperature"] = temp;
     msg["humidity"] = humidity;
-    msg["soil_moisture"] = soil;
-    msg["light_level"] = lux;
+    // Keep DHT22 telemetry working while optional adapters are not installed.
+    // The API flags missing soil/lux and refuses automatic irrigation.
+    if (isfinite(soil)) msg["soil_moisture"] = soil;
+    if (isfinite(lux)) msg["light_level"] = lux;
+    Serial.printf("DHT22 %.1f C / %.1f %%; LDR raw=%d; soil/lux adapters=%s/%s\n",
+                  temp, humidity, analogRead(A0), isfinite(soil) ? "OK" : "missing",
+                  isfinite(lux) ? "OK" : "missing");
     char buffer[512];
     serializeJson(msg, buffer, sizeof(buffer));
     mqtt.publish(SENSOR_TOPIC, buffer, false);

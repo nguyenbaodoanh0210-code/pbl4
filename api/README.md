@@ -159,7 +159,9 @@ Kiểm thử phần mềm gồm quyền ảnh, multipart, mã chụp, timeout, n
 
 The MQTT subscriber validates the device token, device registration, timestamp, measurement ranges, and duplicate timestamps before storing telemetry. Configure `MQTT_BROKER`, `MQTT_PORT`, `MQTT_TOPIC`, optional username/password, and `MQTT_TLS` in `.env`. Each payload must carry `DEVICE_INGEST_TOKEN` as `device_token`. Use a private broker with TLS and ACLs outside demos.
 
-From the `api` directory, run:
+For hardware use, run `CHAY_WEB.bat` from the repository root. It sets `ENABLE_MQTT_WORKER=true` and starts one MQTT receiver plus the pump deadline watchdog inside the API. Check `/health?check_hardware=true`: `running` means the worker is alive; `mqtt_connected` means the broker connection is established. Neither proves that a board is online. Do not run a second worker alongside it. A local file lock prevents duplicate workers in the same checkout; other computers/checkouts are not covered. Only one team machine should receive telemetry and control the shared garden.
+
+Alternatively, keep `ENABLE_MQTT_WORKER=false` in the web process and run the standalone worker from `api`:
 
 ```powershell
 .\venv\Scripts\python.exe -m app.irrigation_worker
@@ -167,7 +169,9 @@ From the `api` directory, run:
 .\venv\Scripts\python.exe -m scripts.serial_ai
 ```
 
-Run exactly one irrigation worker: it receives telemetry/feedback and checks pump deadlines independently of new sensor packets. The simulator sends random demo readings; use it only with isolated demo devices and automatic control disabled. The bounded pump firmware is in `../hardware/nodemcu_v2`; copy `config.example.h` to ignored `config.h`, implement calibrated sensor adapters, and verify relay shutdown before enabling hardware control. The ESP32-S3 camera source in `../hardware/reference` is a separate reference, not a drop-in pump controller.
+The simulator now prints a preview by default. To publish, explicitly use `-m scripts.simulate_esp32 --publish --device-id SIMULATOR-01` after registering a dedicated SENSOR_NODE, with no pump binding and automatic control disabled. It reads `api/.env` and uses the current temperature/humidity/light/soil fields; it must not impersonate a real sensor.
+
+Telemetry with valid temperature/humidity but missing soil moisture or calibrated light is stored with missing values and quality warnings. Automatic pump start remains blocked until all required readings are valid. The NodeMCU adapter still needs the actual soil sensor wiring and LDR calibration; raw ADC readings are not lux. Configure the bounded pump firmware in `../hardware/nodemcu_v2` and verify relay shutdown before enabling hardware control. The main camera firmware now supports ESP32-S3 (the ZIP's OV2640 pin map, 16 MB flash/OPI PSRAM) and AI-Thinker via separate PlatformIO environments. See [hardware instructions](../hardware/README.md).
 
 ## Train models
 

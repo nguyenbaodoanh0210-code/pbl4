@@ -203,10 +203,10 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
     temperature = _number(data, "temperature", ("temp", "Temperature"), -40, 85, required=True)
     humidity = _number(data, "humidity", ("hum", "Humidity"), 0, 100, required=True)
     light_level = _number(
-        data, "light_level", ("light", "lux", "Light_Level"), 0, 200000, required=True
+        data, "light_level", ("light", "lux", "Light_Level"), 0, 200000, required=False
     )
     soil_moisture = _number(
-        data, "soil_moisture", ("moisture", "Soil_Moisture"), 0, 100, required=True
+        data, "soil_moisture", ("moisture", "Soil_Moisture"), 0, 100, required=False
     )
     # Removed sensors: ignore old pH/N/P/K payload fields; retain historical DB columns.
 
@@ -269,6 +269,8 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
 
 def on_connect(client, userdata, flags, rc):
     print(f"Đã kết nối MQTT Broker với mã: {rc}")
+    if rc != 0:
+        return
     client.subscribe(MQTT_TOPIC)
     client.subscribe("smart_garden/+/pump/feedback")
 
@@ -304,6 +306,8 @@ def start_mqtt():
         client.tls_set()
     client.on_connect = on_connect
     client.on_message = on_message
-    client.connect(MQTT_BROKER, MQTT_PORT, 60)
+    # Let Paho retry offline brokers without blocking API startup.
+    client.reconnect_delay_set(min_delay=1, max_delay=30)
+    client.connect_async(MQTT_BROKER, MQTT_PORT, 60)
     client.loop_start()
     return client

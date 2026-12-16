@@ -12,6 +12,7 @@ _temp = tempfile.TemporaryDirectory(prefix="pbl4-tests-", dir=_temp_root)
 os.environ["DATABASE_URL"] = "sqlite:///" + (Path(_temp.name) / "test.db").as_posix()
 os.environ["AUTH_TOKEN_SECRET"] = "test-only-not-production-secret-20261122"
 os.environ["MQTT_PUBLISH_ENABLED"] = "false"
+os.environ["ENABLE_MQTT_WORKER"] = "false"
 
 # Set the environment before importing any project module.
 from app.core.database import Base, SessionLocal, engine

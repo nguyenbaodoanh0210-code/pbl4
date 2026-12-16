@@ -2,7 +2,7 @@
  ========================================================================================================
    ĐỀ TÀI: HỆ THỐNG GIÁM SÁT KHU VƯỜN NGOÀI TRỜI THÔNG MINH (PBL4)
    TÊN FILE: esp32cam_firmware.ino
-   MỤC ĐÍCH: Mã nguồn nạp cho Module Camera nhúng ESP32-CAM AI-Thinker (OV2640)
+   MỤC ĐÍCH: Camera OV2640 trên ESP32-S3 (sơ đồ ZIP) hoặc ESP32-CAM AI-Thinker
    CHỨC NĂNG:
      1. Khởi tạo Camera OV2640 tối ưu độ nét và bộ nhớ RAM
      2. Kết nối mạng Wi-Fi và duy trì kết nối MQTT với máy chủ
@@ -12,7 +12,7 @@
      5. Cung cấp ảnh JPEG tĩnh trên cổng 81; không phải video MJPEG
  ========================================================================================================
  
- SƠ ĐỒ CHÂN NẠP CODE CHO BẠN PHỤ TRÁCH NỐI MẠCH:
+ SƠ ĐỒ NẠP DƯỚI ĐÂY CHỈ CHO AI-THINKER; ESP32-S3 xem hardware/README.md:
  --------------------------------------------------------------------------------------------------------
  Lưu ý: ESP32-CAM không có cổng USB gắn sẵn, bạn cần dùng Mạch nạp FTDI (USB to TTL) hoặc đế nạp ESP32-CAM-MB:
  
@@ -38,30 +38,16 @@
 // ========================================================================================================
 // 1. CẤU HÌNH THÔNG SỐ (BẠN CHỈ CẦN SỬA KHỐI NÀY PHÙ HỢP VỚI MẠNG NHÀ BẠN)
 // ========================================================================================================
+#ifdef PBL4_COMPILE_CHECK
+#include "config.example.h"
+#else
 #include "config.h"
+#endif
 
 // ========================================================================================================
-// 2. ĐỊNH NGHĨA CHÂN CAMERA CHO MODEL AI-THINKER ESP32-CAM (OV2640)
+// 2. CHỌN CHÂN CAMERA THEO TARGET ESP32-S3 / ESP32-CAM (OV2640)
 // ========================================================================================================
-#define PWDN_GPIO_NUM     32
-#define RESET_GPIO_NUM    -1
-#define XCLK_GPIO_NUM      0
-#define SIOD_GPIO_NUM     26
-#define SIOC_GPIO_NUM     27
-
-#define Y9_GPIO_NUM       35
-#define Y8_GPIO_NUM       34
-#define Y7_GPIO_NUM       39
-#define Y6_GPIO_NUM       36
-#define Y5_GPIO_NUM       21
-#define Y4_GPIO_NUM       19
-#define Y3_GPIO_NUM       18
-#define Y2_GPIO_NUM        5
-#define VSYNC_GPIO_NUM    25
-#define HREF_GPIO_NUM     23
-#define PCLK_GPIO_NUM     22
-
-#define FLASH_LED_PIN      4 // Đèn Flash trên mạch
+#include "camera_pins.h"
 
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
@@ -329,7 +315,7 @@ void setup() {
 
   Serial.println(F("\n=========================================================="));
   Serial.println(F("   HE THONG GIAM SAT KHU VƯỜN NGOAI TROI THONG MINH"));
-  Serial.println(F("       KHOI DONG MODULE CAMERA ESP32-CAM AI-THINKER"));
+  Serial.println(CAMERA_BOARD_NAME);
   Serial.println(F("=========================================================="));
 
   // Khởi động Camera OV2640

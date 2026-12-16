@@ -38,3 +38,32 @@ export async function captureAndWait({ trigger, getResult, onDispatched = () => 
   if (!isCurrent()) return null;
   throw new Error('Chưa nhận được ảnh của lượt chụp này sau 90 giây. Kiểm tra camera, địa chỉ API và firmware; ảnh đến muộn vẫn xuất hiện trong lịch sử.');
 }
+
+// Poll hardware/ENV_ALERT uploads without overlapping requests or crossing sessions.
+export function createCameraHistoryPoller({ getContext, loadLogs, onLogs, onError,
+  schedule = (fn, ms) => setInterval(fn, ms), cancel = id => clearInterval(id) }) {
+  let timer = null, pending = false, generation = 0;
+  const ready = c => c.page === 'camera' && Boolean(c.token && c.gardenId) && !c.busy;
+  const same = (a, b) => a.token === b.token && a.gardenId === b.gardenId;
+  async function tick() {
+    const before = getContext();
+    if (pending || !ready(before)) return;
+    const version = generation;
+    pending = true;
+    try {
+      const logs = await loadLogs(before.gardenId);
+      const after = getContext();
+      if (version === generation && ready(after) && same(before, after)) onLogs(logs);
+    } catch (error) {
+      const after = getContext();
+      if (version === generation && ready(after) && same(before, after)) onError(error);
+    } finally {
+      pending = false;
+    }
+  }
+  return {
+    start() { if (timer === null) timer = schedule(tick, 5000); },
+    stop() { if (timer !== null) cancel(timer); timer = null; generation++; },
+    tick,
+  };
+}

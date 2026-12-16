@@ -1,27 +1,17 @@
-"""Run exactly one worker: python -m app.irrigation_worker. No implicit startup on web reload."""
-import logging
-import time
-from .core.database import SessionLocal
-from .services.mqtt_service import start_mqtt
-from .services.actuator_service import enforce_timeouts
+"""Standalone hardware worker. Alternative to ENABLE_MQTT_WORKER in the web process."""
+from .services.hardware_runtime import HardwareRuntime
 
 
 def main():
-    client = start_mqtt()
+    runtime = HardwareRuntime()
+    runtime.start()
     try:
-        while True:
-            with SessionLocal() as db:
-                try:
-                    enforce_timeouts(db)
-                except Exception as exc:
-                    db.rollback()
-                    logging.error("Irrigation watchdog failed: %s", type(exc).__name__)
-            time.sleep(2)
+        while not runtime.stop_event.wait(1):
+            pass
     except KeyboardInterrupt:
         pass
     finally:
-        client.disconnect()
-        client.loop_stop()
+        runtime.stop()
 
 
 if __name__ == "__main__":

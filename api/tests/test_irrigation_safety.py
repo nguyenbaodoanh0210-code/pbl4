@@ -148,6 +148,33 @@ class SafetyTests(unittest.TestCase):
         limited = self.rule.model_copy(update={"max_daily_seconds": 140})
         self.assertIn("ngân sách", svc.start_problem(self.db, self.item, limited, self.now))
 
+    def test_partial_hardware_readings_are_visible_but_cannot_start_pump(self):
+        from app.services.mqtt_service import process_sensor_payload
+        data = dict(device_id="SAFETY-SENSOR", device_token="test-device-secret",
+            timestamp=(self.now+timedelta(seconds=1)).isoformat(), temperature=29, humidity=50)
+        with patch.object(svc, "publish_mqtt_json") as send:
+            result = process_sensor_payload(data, self.db)
+            self.assertEqual(result["status"], "saved")
+            row = self.db.get(SensorLog, result["log_id"])
+            self.assertIsNone(row.soil_moisture)
+            self.assertIsNone(row.light_level)
+            self.assertTrue(result["quality_flags"])
+            self.assertFalse(self.item.is_on)
+            send.assert_not_called()
+        data.update(timestamp=(self.now+timedelta(seconds=2)).isoformat(), soil_moisture=float('nan'))
+        with self.assertRaises(ValueError):
+            process_sensor_payload(data, self.db)
+
+        # A new incomplete packet must also stop an already-running AUTO pump.
+        self.item.is_on = True
+        self.db.commit()
+        data.pop("soil_moisture")
+        data["timestamp"] = (self.now+timedelta(seconds=3)).isoformat()
+        with patch.object(svc, "publish_mqtt_json", return_value={"published": True}) as send:
+            process_sensor_payload(data, self.db)
+            self.assertFalse(self.item.is_on)
+            self.assertFalse(send.call_args.args[1]["is_on"])
+
     def test_duplicate_and_out_of_order_packets_never_trigger_pump(self):
         from app.services.mqtt_service import process_sensor_payload
         data = dict(device_id="SAFETY-SENSOR", device_token="test-device-secret",

@@ -11,8 +11,5 @@ __all__ = ["on_connect", "on_message", "process_sensor_payload", "start_mqtt"]
 
 
 if __name__ == "__main__":
-    start_mqtt()
-    try:
-        input("Press Enter to stop MQTT subscriber\n")
-    except KeyboardInterrupt:
-        pass
+    from .irrigation_worker import main
+    main()

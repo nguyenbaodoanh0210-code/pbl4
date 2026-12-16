@@ -1,6 +1,8 @@
 """FastAPI MVC entrypoint — wires global handlers, health check, and controllers."""
 
 import logging
+import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,9 +16,29 @@ from sqlalchemy.exc import (
 
 from .controllers import ALL_ROUTERS
 from .core.database import engine
+from .services.hardware_runtime import HardwareRuntime
 
-app = FastAPI(title="Smart Outdoor Garden API (MVC)", version="2.0.0")
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    runtime = HardwareRuntime()
+    app.state.hardware_runtime = runtime
+    enabled = os.getenv("ENABLE_MQTT_WORKER", "false").lower() == "true"
+    if enabled:
+        try:
+            runtime.start()
+            logger.info("Hardware receiver and irrigation watchdog started")
+        except Exception as exc:
+            logger.error("Hardware worker did not start (%s); see /health?check_hardware=true", type(exc).__name__)
+    try:
+        yield
+    finally:
+        runtime.stop()
+
+
+app = FastAPI(title="Smart Outdoor Garden API (MVC)", version="2.0.0", lifespan=lifespan)
 
 # Allow cross-origin requests for other machines/phones in the LAN and hardware
 app.add_middleware(
@@ -63,19 +85,22 @@ async def database_error_handler(request: Request, exc: SQLAlchemyError):
 
 
 @app.get("/health", tags=["health"])
-def health(check_database: bool = False):
+def health(check_database: bool = False, check_hardware: bool = False):
+    result = {"status": "ok"}
     if check_database:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
-        return {"status": "ok", "database": "ok"}
-    return {"status": "ok"}
+        result["database"] = "ok"
+    if check_hardware:
+        runtime = getattr(app.state, "hardware_runtime", None)
+        result["hardware"] = runtime.status() if runtime else {"running": False, "mqtt_connected": False}
+    return result
 
 
 for router in ALL_ROUTERS:
     app.include_router(router)
 
 # Mount frontend static files so opening http://localhost:8000 serves the UI directly
-import os
 from fastapi.staticfiles import StaticFiles
 
 _frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend"))
