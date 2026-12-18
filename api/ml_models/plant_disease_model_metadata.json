@@ -492,5 +492,6 @@
     "No-leaf backgrounds come from a different source; shortcut learning/domain shift is possible.",
     "Pretraining data of supplied MobileNetV2 unknown; independent test status cannot be guaranteed.",
     "Leaf spot/yellowish/curl are visual symptoms, not confirmed bacterial/fungal causes."
-  ]
+  ],
+  "tflite_sha256": "3e669a77a3a8f175f78be05dba4843b49f88556a952c2f5c0f0b7c5d87195228"
 }

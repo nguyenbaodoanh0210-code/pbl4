@@ -2,13 +2,13 @@
 
 Hướng dẫn đưa backend FastAPI (`api/`) + giao diện web (`frontend/`) + bộ nhận MQTT/giám sát bơm (`HardwareRuntime`) lên Cloud có **địa chỉ `https://...` cố định**, giúp **Android (`PBL4-Greenhouse-demo.apk`), iPhone, Web và NodeMCU** kết nối ổn định trên mọi mạng Wi-Fi/4G mà **không cần bật laptop** và **không cần build lại APK khi đổi Wi-Fi**.
 
-## 1. So sánh 3 nền tảng Cloud đã cấu hình sẵn
+## 1. So sánh các nền tảng Cloud đã cấu hình sẵn
 
-| Nền tảng | File cấu hình | RAM miễn phí | Chạy được AI TensorFlow (ảnh lá)? | Ngủ đông (sleep)? | Phù hợp nhất khi |
+| Nền tảng | File cấu hình | Gói miễn phí | Chạy được AI 6 lớp (`MobileNetV2`)? | Ngủ đông (sleep)? | Phù hợp nhất khi |
 | --- | --- | --- | --- | --- | --- |
-| **Hugging Face Spaces (Docker)** | `Dockerfile` | **16 GB RAM** (2 vCPU) | **Có** (`INSTALL_VISION=true`) | Sau 48 giờ không dùng | Muốn chạy **đủ cả AI nhận diện bệnh + MQTT + Web + App** miễn phí |
-| **Render** | `render.yaml` + `Dockerfile` | 512 MB RAM (Singapore) | Không (dùng `INSTALL_VISION=false`, trả 503 ở route AI ảnh; cảm biến/bơm/app/web chạy bình thường) | Sau 15 phút không request | Cần link HTTPS gần VN (Singapore), chỉ cần cảm biến/bơm/app VĐK |
-| **Railway** | `railway.json` + `Dockerfile` | Tùy gói (trial/Hobby) | Có nếu đặt `INSTALL_VISION=true` và RAM ≥ 2 GB | Không ngủ đông | Cần uptime 24/7 ổn định liên tục cho MQTT worker |
+| **Render (Khuyên dùng)** | `render.yaml` + `Dockerfile` | **Miễn phí 512 MB RAM (Singapore, không cần thẻ)** | **Có** (dùng bản **TFLite `ai-edge-litert`**, 8.51 MB, sai số `<= 0.000002`, tốn ~40 MB RAM) | Sau 15 phút không request | **Miễn phí hoàn toàn**, ping nhanh tại Singapore, deploy 1-click trực tiếp từ GitHub |
+| **Railway** | `railway.json` + `Dockerfile` | Gói trả phí / trial | **Có** (TFLite mặc định) | Không ngủ đông | Cần uptime 24/7 liên tục không ngủ đông |
+| **Hugging Face Spaces** | `scripts/deploy_hf_space.ps1` | *Yêu cầu gói PRO cho Docker Space* | Có | Sau 48 giờ | Chỉ dùng nếu đã có tài khoản HF PRO |
 
 > [!IMPORTANT]
 > **Quy tắc 1 worker duy nhất cho cả nhóm:**

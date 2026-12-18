@@ -24,7 +24,7 @@ RUN pip install --upgrade pip \
 # Copy backend code, vision model metadata/weights, and static frontend dashboard
 COPY api/main.py /app/api/main.py
 COPY api/app /app/api/app
-COPY api/ml_models/plant_disease_model.keras /app/api/ml_models/plant_disease_model.keras
+COPY api/ml_models/plant_disease_model.tflite /app/api/ml_models/plant_disease_model.tflite
 COPY api/ml_models/plant_disease_model_metadata.json /app/api/ml_models/plant_disease_model_metadata.json
 COPY api/ml_models/plant_disease_class_names.json /app/api/ml_models/plant_disease_class_names.json
 COPY frontend /app/frontend

@@ -1,6 +1,5 @@
-# Lean runtime dependencies for cloud/Docker API deployment.
-# Excludes local-only tools (pyserial, scikit-learn). Add requirements-vision.txt
-# via Docker build arg INSTALL_VISION=true when deploying with >= 2 GB RAM.
+# Lean runtime dependencies for cloud/Docker API deployment (fits easily inside Render Free 512 MB RAM).
+# Includes ai-edge-litert + Pillow + NumPy to run the 6-class MobileNetV2 TFLite model (~40 MB RAM).
 fastapi>=0.115,<1
 uvicorn>=0.32,<1
 sqlalchemy>=2.0,<3
@@ -9,3 +8,6 @@ paho-mqtt>=2.1,<3
 python-dotenv>=1.0,<2
 python-multipart>=0.0.18,<1
 aiofiles>=24.1,<26
+numpy>=1.26,<3
+pillow>=11,<13
+ai-edge-litert>=1.0,<3

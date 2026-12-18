@@ -1,7 +1,7 @@
-# Render Blueprint for PBL4 Smart Outdoor Garden (HTTPS API + Web Dashboard)
+# Render Blueprint for PBL4 Smart Outdoor Garden (HTTPS API + Web + MQTT + 6-Class TFLite AI)
 # Docs: docs/DEPLOY_HTTPS.md
-# Note: Free plan (512 MB RAM) runs with INSTALL_VISION=false (all sensors, pump,
-# auth, web, and mobile features work; TensorFlow disease inference requires >= 2 GB RAM).
+# Runs completely FREE on Render Singapore (512 MB RAM) using ai-edge-litert (~40 MB RAM)
+# for the 6-class MobileNetV2 leaf disease model (healthy, leaf curl, leaf spot, whitefly, yellowish, no_leaf).
 services:
   - type: web
     name: pbl4-greenhouse-api
@@ -10,12 +10,13 @@ services:
     dockerContext: .
     region: singapore
     plan: free
-    numInstances: 1
     healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: PORT
         value: "10000"
+      - key: DISEASE_RUNTIME
+        value: "tflite"
       - key: DATABASE_URL
         sync: false
       - key: AUTH_TOKEN_SECRET
@@ -35,8 +36,8 @@ services:
       - key: MQTT_TLS
         value: "false"
       - key: MQTT_USERNAME
-        sync: false
+        value: ""
       - key: MQTT_PASSWORD
-        sync: false
+        value: ""
       - key: ENABLE_MQTT_WORKER
         value: "true"

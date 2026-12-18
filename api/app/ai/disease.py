@@ -7,10 +7,12 @@ import io
 import math
 import os
 from pathlib import Path
+import threading
 
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "ml_models"
 MODEL_PATH = Path(os.getenv("DISEASE_MODEL_PATH", str(MODEL_DIR / "plant_disease_model.keras")))
+TFLITE_PATH = Path(os.getenv("DISEASE_TFLITE_PATH", str(MODEL_DIR / "plant_disease_model.tflite")))
 METADATA_PATH = Path(os.getenv("DISEASE_METADATA_PATH", str(MODEL_DIR / "plant_disease_model_metadata.json")))
 MAX_IMAGE_PIXELS = 20_000_000
 
@@ -28,47 +30,97 @@ def model_info():
         metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
         return {"model": metadata.get("model_name", MODEL_PATH.stem),
                 "class_names": metadata["class_names"], "image_size": metadata["image_size"],
-                "weights_present": MODEL_PATH.is_file(), "experimental": True,
+                "weights_present": MODEL_PATH.is_file() or TFLITE_PATH.is_file(), "experimental": True,
                 "evaluation": metadata.get("evaluation"),
                 "note": "Chưa có kiểm định độc lập; điểm model không phải xác suất mắc bệnh đã hiệu chuẩn."}
     except (OSError, ValueError, KeyError):
         raise DiseaseModelUnavailable("Không đọc được cấu hình model ảnh") from None
 
 
+def _load_validated_metadata():
+    if not METADATA_PATH.is_file():
+        raise DiseaseModelUnavailable("Thiếu file metadata của model nhận diện ảnh")
+    metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+    class_names = metadata["class_names"]
+    image_size = metadata["image_size"]
+    if (not isinstance(class_names, list) or len(class_names) < 2
+            or any(not isinstance(name, str) or not name for name in class_names)
+            or len(set(class_names)) != len(class_names)):
+        raise ValueError("Invalid class metadata")
+    if not isinstance(image_size, int) or not 32 <= image_size <= 1024:
+        raise ValueError("Invalid image size metadata")
+    return metadata
+
+
+def _load_tflite_interpreter():
+    try:
+        from ai_edge_litert.interpreter import Interpreter
+        return Interpreter
+    except ImportError:
+        try:
+            import tensorflow as tf
+            return tf.lite.Interpreter
+        except ImportError:
+            return None
+
+
 @lru_cache(maxsize=1)
 def _load_model():
-    if not MODEL_PATH.is_file() or not METADATA_PATH.is_file():
+    if not METADATA_PATH.is_file() or (not MODEL_PATH.is_file() and not TFLITE_PATH.is_file()):
         raise DiseaseModelUnavailable("Model nhận diện bệnh từ ảnh chưa được train")
 
-    try:
-        import tensorflow as tf
-    except ImportError as exc:
-        raise DiseaseModelUnavailable(
-            "Thiếu TensorFlow tùy chọn để chạy model nhận diện ảnh"
-        ) from exc
+    runtime_pref = os.getenv("DISEASE_RUNTIME", "auto").strip().lower()
+    tf = None
+    if runtime_pref != "tflite":
+        try:
+            import tensorflow as _tf
+            tf = _tf
+        except ImportError:
+            tf = None
 
-    try:
-        metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
-        class_names = metadata["class_names"]
-        image_size = metadata["image_size"]
-        if (not isinstance(class_names, list) or len(class_names) < 2
-                or any(not isinstance(name, str) or not name for name in class_names)
-                or len(set(class_names)) != len(class_names)):
-            raise ValueError("Invalid class metadata")
-        if not isinstance(image_size, int) or not 32 <= image_size <= 1024:
-            raise ValueError("Invalid image size metadata")
-        if metadata.get("model_sha256") and hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest() != metadata["model_sha256"]:
-            raise ValueError("Model checksum does not match metadata")
-        model = tf.keras.models.load_model(MODEL_PATH, compile=False, safe_mode=True)
-        if int(model.output_shape[-1]) != len(class_names):
-            raise ValueError("Model output does not match class metadata")
-        if tuple(model.input_shape[1:]) != (image_size, image_size, 3):
-            raise ValueError("Model input does not match metadata")
-        return tf, model, metadata
-    except Exception as exc:
-        raise DiseaseModelUnavailable(
-            "Model nhận diện ảnh hoặc metadata không hợp lệ"
-        ) from exc
+    if tf is not None and MODEL_PATH.is_file() and runtime_pref != "tflite":
+        try:
+            metadata = _load_validated_metadata()
+            class_names = metadata["class_names"]
+            image_size = metadata["image_size"]
+            if metadata.get("model_sha256") and hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest() != metadata["model_sha256"]:
+                raise ValueError("Model checksum does not match metadata")
+            model = tf.keras.models.load_model(MODEL_PATH, compile=False, safe_mode=True)
+            if int(model.output_shape[-1]) != len(class_names):
+                raise ValueError("Model output does not match class metadata")
+            if tuple(model.input_shape[1:]) != (image_size, image_size, 3):
+                raise ValueError("Model input does not match metadata")
+            return "keras", tf, model, metadata
+        except Exception as exc:
+            raise DiseaseModelUnavailable(
+                "Model nhận diện ảnh hoặc metadata không hợp lệ"
+            ) from exc
+
+    if TFLITE_PATH.is_file():
+        Interpreter = _load_tflite_interpreter()
+        if Interpreter is None:
+            raise DiseaseModelUnavailable(
+                "Thiếu TensorFlow hoặc ai-edge-litert để chạy model nhận diện ảnh"
+            )
+        try:
+            metadata = _load_validated_metadata()
+            class_names = metadata["class_names"]
+            image_size = metadata["image_size"]
+            if metadata.get("tflite_sha256") and hashlib.sha256(TFLITE_PATH.read_bytes()).hexdigest() != metadata["tflite_sha256"]:
+                raise ValueError("TFLite checksum does not match metadata")
+            interpreter = Interpreter(model_path=str(TFLITE_PATH))
+            interpreter.allocate_tensors()
+            in_shape = tuple(int(v) for v in interpreter.get_input_details()[0]["shape"][1:])
+            out_dim = int(interpreter.get_output_details()[0]["shape"][-1])
+            if in_shape != (image_size, image_size, 3) or out_dim != len(class_names):
+                raise ValueError("TFLite tensor shape does not match metadata")
+            return "tflite", threading.Lock(), interpreter, metadata
+        except Exception as exc:
+            raise DiseaseModelUnavailable(
+                "Model TFLite nhận diện ảnh hoặc metadata không hợp lệ"
+            ) from exc
+
+    raise DiseaseModelUnavailable("Thiếu TensorFlow tùy chọn để chạy model nhận diện ảnh")
 
 
 def _image_dimensions(image_bytes: bytes) -> tuple[str, int, int]:
@@ -123,29 +175,54 @@ def predict_disease(image_bytes: bytes, expected_content_type: str | None = None
     if width < 1 or height < 1 or width * height > MAX_IMAGE_PIXELS:
         raise InvalidDiseaseImage("Kích thước ảnh không hợp lệ hoặc vượt giới hạn 20 megapixel")
 
-    tf, model, metadata = _load_model()
+    backend, runtime, model, metadata = _load_model()
     image_size = metadata["image_size"]
     try:
-        if metadata.get("preprocessing") == "pil_rgb_bicubic_0_255":
-            # Match the supplied ai-service exactly; the model embeds Rescaling.
+        if backend == "tflite":
             import numpy as np
             from PIL import Image
+            resample = (
+                Image.Resampling.BICUBIC
+                if metadata.get("preprocessing") == "pil_rgb_bicubic_0_255"
+                else Image.Resampling.BILINEAR
+            )
             try:
                 with Image.open(io.BytesIO(image_bytes)) as original:
-                    image = np.asarray(original.convert("RGB").resize(
-                        (image_size, image_size), Image.Resampling.BICUBIC), dtype=np.float32)
+                    batch = np.asarray(
+                        original.convert("RGB").resize((image_size, image_size), resample),
+                        dtype=np.float32,
+                    )[None]
             except (OSError, ValueError) as exc:
                 raise InvalidDiseaseImage("Không đọc được nội dung ảnh hợp lệ") from exc
+            with runtime:
+                inp = model.get_input_details()[0]
+                out = model.get_output_details()[0]
+                model.set_tensor(inp["index"], batch)
+                model.invoke()
+                scores = model.get_tensor(out["index"])[0]
         else:
-            image = tf.io.decode_image(image_bytes, channels=3, expand_animations=False)
-            image = tf.ensure_shape(image, (None, None, 3))
-            image = tf.image.resize(image, (image_size, image_size), antialias=True)
-        scores = model(tf.expand_dims(image, axis=0), training=False).numpy()[0]
+            tf = runtime
+            if metadata.get("preprocessing") == "pil_rgb_bicubic_0_255":
+                import numpy as np
+                from PIL import Image
+                try:
+                    with Image.open(io.BytesIO(image_bytes)) as original:
+                        image = np.asarray(original.convert("RGB").resize(
+                            (image_size, image_size), Image.Resampling.BICUBIC), dtype=np.float32)
+                except (OSError, ValueError) as exc:
+                    raise InvalidDiseaseImage("Không đọc được nội dung ảnh hợp lệ") from exc
+            else:
+                image = tf.io.decode_image(image_bytes, channels=3, expand_animations=False)
+                image = tf.ensure_shape(image, (None, None, 3))
+                image = tf.image.resize(image, (image_size, image_size), antialias=True)
+            scores = model(tf.expand_dims(image, axis=0), training=False).numpy()[0]
     except InvalidDiseaseImage:
         raise
-    except (tf.errors.InvalidArgumentError, ValueError) as exc:
+    except ValueError as exc:
         raise InvalidDiseaseImage("Không đọc được nội dung ảnh hợp lệ") from exc
     except Exception as exc:
+        if backend == "keras" and type(exc).__name__ == "InvalidArgumentError":
+            raise InvalidDiseaseImage("Không đọc được nội dung ảnh hợp lệ") from exc
         raise DiseaseModelUnavailable("Không thể chạy model nhận diện ảnh") from exc
 
     class_names = metadata["class_names"]
