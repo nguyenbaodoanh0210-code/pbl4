@@ -30,6 +30,7 @@
 #include "esp_camera.h"
 #include <WiFi.h>
 #include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <time.h>
@@ -47,6 +48,9 @@
 // ========================================================================================================
 // 2. CHỌN CHÂN CAMERA THEO TARGET ESP32-S3 / ESP32-CAM (OV2640)
 // ========================================================================================================
+#ifndef SERVER_USE_TLS
+#define SERVER_USE_TLS 0
+#endif
 #include "camera_pins.h"
 
 WiFiClient espClient;
@@ -159,14 +163,19 @@ bool captureAndUploadImage(const String& captureId, const String& triggerType) {
   Serial.printf("[CHUP ANH] Da chup thanh cong! Kich thuoc anh: %u bytes\n", fb->len);
 
   // Mở kết nối TCP tới Web Server FastAPI
+#if SERVER_USE_TLS
+  WiFiClientSecure uploadClient;
+  uploadClient.setInsecure();
+#else
   WiFiClient uploadClient;
+#endif
   Serial.printf("[HTTP] Dang ket noi toi Web Server: %s:%d ...\n", SERVER_IP, SERVER_PORT);
   if (!uploadClient.connect(SERVER_IP, SERVER_PORT)) {
     Serial.println(F("[LOI] Khong the ket noi toi Web Server de gui anh!"));
     esp_camera_fb_return(fb);
     return false;
   }
-  uploadClient.setTimeout(5000);
+  uploadClient.setTimeout(15000);
 
   // Tạo Boundary cho multipart/form-data
   String boundary = "----ESP32CamBoundarySmartGarden";
@@ -188,7 +197,7 @@ bool captureAndUploadImage(const String& captureId, const String& triggerType) {
 
   // Gửi HTTP Request Header
   uploadClient.print(String("POST /api/camera/diagnose HTTP/1.1\r\n") +
-                     "Host: " + SERVER_IP + ":" + SERVER_PORT + "\r\n" +
+                     "Host: " + String(((SERVER_USE_TLS && SERVER_PORT == 443) || (!SERVER_USE_TLS && SERVER_PORT == 80)) ? String(SERVER_IP) : (String(SERVER_IP) + ":" + String(SERVER_PORT))) + "\r\n" +
                      "User-Agent: ESP32-CAM-AIThinker\r\n" +
                      "X-Device-Token: " + DEVICE_TOKEN + "\r\n" +
                      "Content-Type: multipart/form-data; boundary=" + boundary + "\r\n" +

@@ -106,8 +106,7 @@ Không bao giờ commit file `.env` thật lên GitHub. Nhập các biến sau t
 
 ## 5. Lưu ý về phần cứng khi dùng Cloud HTTPS
 
-- **NodeMCU (cảm biến DHT22 / độ ẩm đất / ánh sáng + relay máy bơm)**: giao tiếp qua **MQTT Broker**, nên chỉ cần có Wi-Fi ra Internet là hoạt động 24/7 với Cloud API mà **không cần sửa firmware**.
-- **ESP32-CAM / ESP32-S3**:
-  - Lệnh chụp đi qua MQTT (hoạt động bình thường).
-  - Tuy nhiên, firmware `hardware/esp32_cam/esp32cam_firmware.ino` hiện tải ảnh lên bằng `WiFiClient` (HTTP thường cổng 8000 trong LAN). Nếu muốn ESP32-CAM gửi ảnh trực tiếp lên domain HTTPS cổng 443 trên Cloud, cần nâng cấp phần upload trong firmware sang `WiFiClientSecure` (TLS cổng 443).
+- **ESP32-S3 cảm biến & bơm (`hardware/esp32_s3_irrigation/`)** (và NodeMCU dự phòng): giao tiếp qua **MQTT Broker**, chỉ cần Wi-Fi ra Internet là hoạt động 24/7 với Cloud API mà không cần biết IP/domain của API. Hỗ trợ cả MQTT thường (`MQTT_USE_TLS 0`, cổng `1883`) và MQTT TLS (`MQTT_USE_TLS 1`, cổng `8883` cho HiveMQ Cloud).
+- **ESP32-CAM / ESP32-S3-CAM (`hardware/esp32_cam/esp32cam_firmware.ino`)**:
+  - Đã hỗ trợ tải ảnh trực tiếp lên Cloud **HTTPS** bằng `WiFiClientSecure`: trong `hardware/esp32_cam/config.h`, chỉ cần đặt `SERVER_IP = "<domain-cloud>"` (không kèm `https://`), `SERVER_PORT = 443`, và `#define SERVER_USE_TLS 1`.
 - **Lưu trữ ảnh upload**: filesystem container trên Render Free / HF Spaces là tạm thời (mất ảnh khi redeploy/khởi động lại). Nếu cần giữ ảnh lâu dài trên Cloud, gắn Persistent Disk (Render/Railway) và trỏ biến `CAMERA_UPLOAD_DIR` tới thư mục đĩa gắn thêm.

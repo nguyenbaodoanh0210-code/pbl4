@@ -4,10 +4,25 @@ Bản ghép ngày 26/11/2026 lấy cấu hình ESP32-S3 và cách cập nhật �
 
 ## 1. Chọn board và chuẩn bị cấu hình
 
-- Camera: [mã nguồn chung](esp32_cam/esp32cam_firmware.ino), [sơ đồ chân](esp32_cam/camera_pins.h), [PlatformIO](esp32_cam/platformio.ini).
-- Cảm biến/bơm: [mã nguồn NodeMCU](nodemcu_v2/nodemcu_firmware.ino), [PlatformIO](nodemcu_v2/platformio.ini).
-- Trong mỗi thư mục board, sao chép `config.example.h` thành `config.h`, điền Wi-Fi, broker, tài khoản broker, ID vườn/thiết bị và token. `config.h` được Git bỏ qua. Token phải khớp `DEVICE_INGEST_TOKEN` trong `api/.env`; ID phải tồn tại và ACTIVE trong database, đúng loại CAMERA_NODE/SENSOR_NODE và đúng khu vực.
-- Camera dùng `SERVER_IP` là IP LAN của máy chạy API, cổng 8000. Broker trong API và các board phải giống nhau. Máy và camera phải liên lạc được qua LAN; `127.0.0.1` trên board không trỏ về máy tính.
+- **Cảm biến & Máy bơm chính (ESP32-S3-DevKitC-1 — khớp mạch thật VĐK):** [mã nguồn](esp32_s3_irrigation/src/main.cpp), [cấu hình mẫu](esp32_s3_irrigation/include/config.example.h), [PlatformIO](esp32_s3_irrigation/platformio.ini).
+- **Camera (ESP32-S3 OV2640 / AI-Thinker):** [mã nguồn chung](esp32_cam/esp32cam_firmware.ino), [sơ đồ chân](esp32_cam/camera_pins.h), [PlatformIO](esp32_cam/platformio.ini).
+- **NodeMCU v2 (dự phòng tham khảo):** [mã nguồn NodeMCU](nodemcu_v2/nodemcu_firmware.ino), [PlatformIO](nodemcu_v2/platformio.ini).
+- Trong mỗi thư mục board, sao chép `config.example.h` thành `config.h` (`include/config.h` đối với `esp32_s3_irrigation`), điền Wi-Fi, broker, tài khoản broker, ID vườn/thiết bị và token. `config.h` được Git bỏ qua. Token phải khớp `DEVICE_INGEST_TOKEN` trong `api/.env` (hoặc biến môi trường Cloud); ID phải tồn tại và ACTIVE trong database, đúng loại `CAMERA_NODE`/`SENSOR_NODE` và đúng khu vực.
+- Camera dùng `SERVER_IP`:
+  - Chạy nội bộ LAN: đặt IP LAN của máy tính chạy API, `SERVER_PORT = 8000`, `#define SERVER_USE_TLS 0`.
+  - Chạy Cloud HTTPS (Hugging Face Spaces / Render / Railway): đặt domain Cloud (ví dụ `pbl4-greenhouse-api.onrender.com`), `SERVER_PORT = 443`, `#define SERVER_USE_TLS 1`.
+
+### Cảm biến & Bơm ESP32-S3-DevKitC-1 (đã kiểm chứng phần cứng thật từ VĐK)
+
+| Ngoại vi | Chân GPIO | Ghi chú thực nghiệm |
+| --- | --- | --- |
+| Relay máy bơm | `GPIO 4` (`RELAY_PIN`) | Đặt jumper mức **HIGH (`H`)**, `RELAY_ACTIVE_LOW = false` (tránh kẹt đóng relay 5V khi GPIO ESP32-S3 xuất 3.3V) |
+| Cảm biến DHT22 | `GPIO 5` (`DHT_PIN`) | Đọc chu kỳ ≥ 2.5s, chịu lỗi 3 lần `NaN` liên tiếp |
+| Cảm biến độ ẩm đất điện dung v2.0.0 | `GPIO 6` (`SOIL_PIN`) | Chân ADC1 12-bit (không xung đột Wi-Fi), cấp nguồn **3.3V**, trung bình 10 mẫu; hiệu chuẩn **`SOIL_DRY_RAW = 3200` (0%)** → **`SOIL_WET_RAW = 1350` (100%)** |
+| Cảm biến ánh sáng (tùy chọn) | `LIGHT_PIN = -1` | Để `-1` khi chưa gắn; không gửi giá trị ADC thô giả làm lux |
+
+- Cơ chế bảo vệ tích hợp trực tiếp trên board: relay luôn OFF khi khởi động, giới hạn thời gian bơm tối đa theo lệnh (`run_seconds <= 120s`), tự ngắt ngay nếu rớt Wi-Fi/MQTT, **chống chạy khô 15 giây** (tự tắt bơm nếu độ ẩm đất tăng `< 3%` sau 15 giây chạy bơm), và gửi phản hồi xác nhận `smart_garden/{GREENHOUSE_ID}/pump/feedback` cho Web & Mobile App.
+- Giữ `HARDWARE_VERIFIED = false` cho tới khi kiểm tra thực tế đóng/ngắt relay, nguồn bơm tách riêng và thử dừng khẩn cấp.
 
 ### Camera ESP32-S3 từ ZIP
 
@@ -35,10 +50,13 @@ Không thay độ ẩm đất bằng độ ẩm không khí, không đổi trự
 Cài PlatformIO, mở thư mục board tương ứng, rồi chạy:
 
 ```powershell
+# Board cảm biến & bơm ESP32-S3 (mạch thật VĐK + PBL4), với include/config.h của nhóm
+pio run -d hardware/esp32_s3_irrigation -e esp32-s3-devkitc-1
+pio run -d hardware/esp32_s3_irrigation -e esp32-s3-devkitc-1 -t upload
 # Camera S3, với config.h của nhóm
 pio run -d hardware/esp32_cam -e esp32-s3-devkitc-1
 pio run -d hardware/esp32_cam -e esp32-s3-devkitc-1 -t upload
-# NodeMCU, với config.h của nhóm
+# NodeMCU (dự phòng), với config.h của nhóm
 pio run -d hardware/nodemcu_v2 -e nodemcuv2
 pio run -d hardware/nodemcu_v2 -e nodemcuv2 -t upload
 ```
