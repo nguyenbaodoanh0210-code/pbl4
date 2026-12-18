@@ -1,0 +1,5 @@
+Model,Split,Accuracy (6 lớp),Macro-F1 (6 lớp),Presence Bal. Acc (có/không lá),Disease Acc (trên ảnh có lá)
+cnn,val,70.14,47.01,95.04,40.58
+cnn,test,70.55,47.0,93.81,45.07
+mobilenetv2,val,92.36,86.59,100.0,84.06
+mobilenetv2,test,86.99,79.41,97.3,77.46

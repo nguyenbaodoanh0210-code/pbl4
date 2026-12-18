@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--manifest", type=Path, default=ROOT / "data/vision_external/prepared/manifest.json")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-model", type=Path, default=ROOT / "ml_models/plant_disease_model.keras")
+    parser.add_argument("--backbone", choices=["supplied", "imagenet"], default="supplied")
     parser.add_argument("--epochs", type=int, default=35)
     parser.add_argument("--head-epochs", type=int, default=40)
     parser.add_argument("--fine-tune-epochs", type=int, default=12)
@@ -116,12 +117,18 @@ def main():
         history["train"] = model.fit(dataset("train", True), validation_data=dataset("val"), epochs=args.epochs,
                                       class_weight=weights, callbacks=callbacks(), verbose=2).history
     else:
-        source_hash = hashlib.sha256(args.source_model.read_bytes()).hexdigest()
-        supplied = tf.keras.models.load_model(args.source_model, compile=False, safe_mode=True)
-        backbones = [l for l in supplied.layers if isinstance(l, tf.keras.Model) and "mobilenetv2" in l.name.lower()]
-        if len(backbones) != 1 or supplied.input_shape[1:] != (224, 224, 3):
-            raise ValueError("Supplied model is not the expected MobileNetV2 backbone")
-        backbone = backbones[0]
+        if args.backbone == "imagenet":
+            source_hash = "keras_applications_mobilenetv2_imagenet"
+            backbone = tf.keras.applications.MobileNetV2(
+                input_shape=(224, 224, 3), include_top=False, weights="imagenet"
+            )
+        else:
+            source_hash = hashlib.sha256(args.source_model.read_bytes()).hexdigest()
+            supplied = tf.keras.models.load_model(args.source_model, compile=False, safe_mode=True)
+            backbones = [l for l in supplied.layers if isinstance(l, tf.keras.Model) and "mobilenetv2" in l.name.lower()]
+            if len(backbones) != 1 or supplied.input_shape[1:] != (224, 224, 3):
+                raise ValueError("Supplied model is not the expected MobileNetV2 backbone")
+            backbone = backbones[0]
         backbone.trainable = False
         # Discard ALL supplied classification layers and old five-class labels.
         head = tf.keras.Sequential([tf.keras.Input((1280,)), tf.keras.layers.Dropout(.3),

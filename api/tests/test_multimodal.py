@@ -78,6 +78,16 @@ class TestMultimodalFusion(unittest.TestCase):
         self.assertIn("cảnh báo sớm", result["multimodal_reason"])
         self.assertIn("bơm tưới", result["recommended_action"])
 
+    def test_no_leaf_prediction_skips_weather_boost_and_marks_has_leaf_false(self):
+        cnn = {"class_name": "no_leaf", "scores": {"no_leaf": 0.94, "healthy": 0.04, "leaf spot": 0.02}}
+        env_snapshot = {"temperature": 24.0, "humidity": 92.0, "light_level": 2000.0}
+        result = fuse_multimodal_diagnosis(cnn, env_snapshot, [env_snapshot], {"crop_name": "Cây ớt"})
+        self.assertFalse(result["is_healthy"])
+        self.assertFalse(result["has_leaf"])
+        self.assertEqual(result["final_diagnosis"], "Không phát hiện lá cây trong ảnh")
+        self.assertEqual(result["confidence_delta"], 0.0)
+        self.assertIn("không phát hiện lá cây", result["multimodal_reason"].lower())
+
     def test_path_traversal_is_blocked(self):
         with self.assertRaises(HTTPException) as ctx:
             resolve_uploaded_filename("../.env")

@@ -331,7 +331,7 @@ def run_camera_diagnosis(
 
         created_notification = None
         created_recommendation = None
-        if (not fused["is_healthy"]) and fused["multimodal_confidence"] >= 0.65:
+        if (not fused["is_healthy"]) and fused.get("has_leaf", True) and fused["multimodal_confidence"] >= 0.65:
             rec_id = f"rec-{uuid.uuid4().hex[:12]}"
             created_recommendation = Recommendation(
                 rec_id=rec_id,

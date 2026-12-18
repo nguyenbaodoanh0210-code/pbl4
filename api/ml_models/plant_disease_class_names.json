@@ -1,7 +1,8 @@
 [
-  "Bacterial",
-  "fungal",
   "healthy",
-  "ot_dom_vi_khuan",
-  "ot_khoe_manh"
+  "leaf curl",
+  "leaf spot",
+  "whitefly",
+  "yellowish",
+  "no_leaf"
 ]

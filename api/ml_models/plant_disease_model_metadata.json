@@ -1,11 +1,496 @@
 {
-  "model_name": "MobileNetV2 · Plant Disease",
-  "class_names": ["Bacterial", "fungal", "healthy", "ot_dom_vi_khuan", "ot_khoe_manh"],
-  "class_groups": {"Bacterial": "bacterial", "fungal": "fungal", "healthy": "healthy", "ot_dom_vi_khuan": "bacterial", "ot_khoe_manh": "healthy"},
+  "model_name": "chili_presence_mobilenetv2_v2",
+  "model_sha256": "6e2bcfe68513c183f12ad92f17fc434114b512431123ab219a07dde3212fbf60",
+  "class_names": [
+    "healthy",
+    "leaf curl",
+    "leaf spot",
+    "whitefly",
+    "yellowish",
+    "no_leaf"
+  ],
+  "class_groups": {
+    "healthy": "healthy",
+    "leaf curl": "symptom",
+    "leaf spot": "symptom",
+    "whitefly": "symptom",
+    "yellowish": "symptom",
+    "no_leaf": "no_leaf"
+  },
   "image_size": 224,
-  "preprocessing": "pil_rgb_bicubic_0_255",
-  "model_sha256": "89ab77ab8012bd8646d8f9748c6362e75a29ac1c150d5270ac951c1ea611be88",
-  "source": "HE THONG GIAM SAT CAY TRONG.zip/ai-service, supplied by project owner",
-  "evaluation": null,
-  "notes": "Thứ tự nhãn và xử lý ảnh lấy từ ai-service/main.py, đối chiếu class_names.json. Rescaling nằm trong model. Chưa có tập kiểm định hay báo cáo độ chính xác đi kèm."
+  "preprocessing": "tf_resize_bilinear_antialias_0_255",
+  "supports_leaf_presence": true,
+  "source_weights_sha256": "keras_applications_mobilenetv2_imagenet",
+  "source_labels_reused": false,
+  "manifest_sha256": "297bd4c9c7759d94efaf353dd025c1831ee8710741d4b34135f3a07095b24980",
+  "trained_at_utc": "2026-12-18T06:19:11.264342+00:00",
+  "seed": 42,
+  "split_counts": {
+    "train": {
+      "healthy": 69,
+      "leaf curl": 60,
+      "leaf spot": 70,
+      "whitefly": 67,
+      "yellowish": 51,
+      "no_leaf": 350
+    },
+    "val": {
+      "healthy": 15,
+      "leaf curl": 13,
+      "leaf spot": 15,
+      "whitefly": 15,
+      "yellowish": 11,
+      "no_leaf": 75
+    },
+    "test": {
+      "healthy": 15,
+      "leaf curl": 14,
+      "leaf spot": 15,
+      "whitefly": 15,
+      "yellowish": 12,
+      "no_leaf": 75
+    }
+  },
+  "evaluation": {
+    "val": {
+      "accuracy": 0.9236111111111112,
+      "macro_f1": 0.865899412376174,
+      "classification_report": {
+        "healthy": {
+          "precision": 1.0,
+          "recall": 0.8,
+          "f1-score": 0.8888888888888888,
+          "support": 15.0
+        },
+        "leaf curl": {
+          "precision": 0.7692307692307693,
+          "recall": 0.7692307692307693,
+          "f1-score": 0.7692307692307693,
+          "support": 13.0
+        },
+        "leaf spot": {
+          "precision": 0.8333333333333334,
+          "recall": 1.0,
+          "f1-score": 0.9090909090909091,
+          "support": 15.0
+        },
+        "whitefly": {
+          "precision": 0.7857142857142857,
+          "recall": 0.7333333333333333,
+          "f1-score": 0.7586206896551724,
+          "support": 15.0
+        },
+        "yellowish": {
+          "precision": 0.8333333333333334,
+          "recall": 0.9090909090909091,
+          "f1-score": 0.8695652173913043,
+          "support": 11.0
+        },
+        "no_leaf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 75.0
+        },
+        "accuracy": 0.9236111111111112,
+        "macro avg": {
+          "precision": 0.8702686202686203,
+          "recall": 0.8686091686091686,
+          "f1-score": 0.865899412376174,
+          "support": 144.0
+        },
+        "weighted avg": {
+          "precision": 0.9267526455026456,
+          "recall": 0.9236111111111112,
+          "f1-score": 0.9230154493460341,
+          "support": 144.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          12,
+          0,
+          0,
+          2,
+          1,
+          0
+        ],
+        [
+          0,
+          10,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          15,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          2,
+          2,
+          11,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          10,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          75
+        ]
+      ],
+      "leaf_presence": {
+        "no_leaf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 75.0
+        },
+        "has_leaf": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 69.0
+        },
+        "accuracy": 1.0,
+        "macro avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 144.0
+        },
+        "weighted avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 144.0
+        }
+      },
+      "presence_balanced_accuracy": 1.0,
+      "disease_accuracy_on_leaf_images": 0.8405797101449275
+    },
+    "test": {
+      "accuracy": 0.8698630136986302,
+      "macro_f1": 0.7940552869585128,
+      "classification_report": {
+        "healthy": {
+          "precision": 0.6666666666666666,
+          "recall": 0.8,
+          "f1-score": 0.7272727272727273,
+          "support": 15.0
+        },
+        "leaf curl": {
+          "precision": 0.8181818181818182,
+          "recall": 0.6428571428571429,
+          "f1-score": 0.72,
+          "support": 14.0
+        },
+        "leaf spot": {
+          "precision": 0.8125,
+          "recall": 0.8666666666666667,
+          "f1-score": 0.8387096774193549,
+          "support": 15.0
+        },
+        "whitefly": {
+          "precision": 0.8125,
+          "recall": 0.8666666666666667,
+          "f1-score": 0.8387096774193549,
+          "support": 15.0
+        },
+        "yellowish": {
+          "precision": 0.6666666666666666,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.6666666666666666,
+          "support": 12.0
+        },
+        "no_leaf": {
+          "precision": 0.9863013698630136,
+          "recall": 0.96,
+          "f1-score": 0.972972972972973,
+          "support": 75.0
+        },
+        "accuracy": 0.8698630136986302,
+        "macro avg": {
+          "precision": 0.7938027535630274,
+          "recall": 0.8004761904761905,
+          "f1-score": 0.7940552869585128,
+          "support": 146.0
+        },
+        "weighted avg": {
+          "precision": 0.8753571794128183,
+          "recall": 0.8698630136986302,
+          "f1-score": 0.870707905511264,
+          "support": 146.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          12,
+          1,
+          0,
+          0,
+          2,
+          0
+        ],
+        [
+          2,
+          9,
+          0,
+          1,
+          2,
+          0
+        ],
+        [
+          0,
+          0,
+          13,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2,
+          13,
+          0,
+          0
+        ],
+        [
+          1,
+          1,
+          1,
+          0,
+          8,
+          1
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          0,
+          72
+        ]
+      ],
+      "leaf_presence": {
+        "no_leaf": {
+          "precision": 0.9863013698630136,
+          "recall": 0.96,
+          "f1-score": 0.972972972972973,
+          "support": 75.0
+        },
+        "has_leaf": {
+          "precision": 0.958904109589041,
+          "recall": 0.9859154929577465,
+          "f1-score": 0.9722222222222222,
+          "support": 71.0
+        },
+        "accuracy": 0.9726027397260274,
+        "macro avg": {
+          "precision": 0.9726027397260273,
+          "recall": 0.9729577464788732,
+          "f1-score": 0.9725975975975976,
+          "support": 146.0
+        },
+        "weighted avg": {
+          "precision": 0.9729780446612872,
+          "recall": 0.9726027397260274,
+          "f1-score": 0.9726078818544571,
+          "support": 146.0
+        }
+      },
+      "presence_balanced_accuracy": 0.9729577464788732,
+      "disease_accuracy_on_leaf_images": 0.7746478873239436
+    }
+  },
+  "history": {
+    "head": {
+      "accuracy": [
+        0.6326836347579956,
+        0.8590704798698425,
+        0.8965517282485962,
+        0.9205397367477417,
+        0.9360319972038269,
+        0.9515242576599121,
+        0.952023983001709,
+        0.9585207104682922,
+        0.9650174975395203,
+        0.9650174975395203,
+        0.9675162434577942,
+        0.972513735294342,
+        0.977011501789093,
+        0.9840080142021179,
+        0.9825087189674377,
+        0.9855072498321533
+      ],
+      "loss": [
+        1.228868842124939,
+        0.6162888407707214,
+        0.4687747061252594,
+        0.3749193549156189,
+        0.3224910795688629,
+        0.2603975832462311,
+        0.24398492276668549,
+        0.20893609523773193,
+        0.18809793889522552,
+        0.1790732592344284,
+        0.1652664840221405,
+        0.1553368866443634,
+        0.14300841093063354,
+        0.11307412385940552,
+        0.12585830688476562,
+        0.11062225699424744
+      ],
+      "val_accuracy": [
+        0.8472222089767456,
+        0.9097222089767456,
+        0.9027777910232544,
+        0.9166666865348816,
+        0.8819444179534912,
+        0.9305555820465088,
+        0.9097222089767456,
+        0.9097222089767456,
+        0.9027777910232544,
+        0.9236111044883728,
+        0.8958333134651184,
+        0.9027777910232544,
+        0.9166666865348816,
+        0.9166666865348816,
+        0.9166666865348816,
+        0.9166666865348816
+      ],
+      "val_loss": [
+        0.43545642495155334,
+        0.3407553732395172,
+        0.2996372580528259,
+        0.2891780138015747,
+        0.2631686329841614,
+        0.26556357741355896,
+        0.2624765634536743,
+        0.257678359746933,
+        0.259580135345459,
+        0.24393290281295776,
+        0.29166677594184875,
+        0.26768237352371216,
+        0.2505716383457184,
+        0.2564939260482788,
+        0.24724867939949036,
+        0.26213449239730835
+      ],
+      "learning_rate": [
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0010000000474974513,
+        0.0005000000237487257,
+        0.0005000000237487257,
+        0.0005000000237487257
+      ]
+    },
+    "fine_tune": {
+      "accuracy": [
+        0.947526216506958,
+        0.952023983001709,
+        0.9550225138664246,
+        0.9400299787521362,
+        0.9610195159912109,
+        0.9670165181159973,
+        0.9670165181159973,
+        0.9640179872512817,
+        0.9730135202407837,
+        0.9700149893760681,
+        0.9760119915008545
+      ],
+      "loss": [
+        0.24818706512451172,
+        0.2257089912891388,
+        0.20498935878276825,
+        0.24474576115608215,
+        0.1604611575603485,
+        0.16769209504127502,
+        0.16306538879871368,
+        0.14240846037864685,
+        0.1321275532245636,
+        0.1278298944234848,
+        0.11688527464866638
+      ],
+      "val_accuracy": [
+        0.9166666865348816,
+        0.9236111044883728,
+        0.9236111044883728,
+        0.9097222089767456,
+        0.9166666865348816,
+        0.9097222089767456,
+        0.9166666865348816,
+        0.9166666865348816,
+        0.9166666865348816,
+        0.9097222089767456,
+        0.9097222089767456
+      ],
+      "val_loss": [
+        0.26351842284202576,
+        0.272193044424057,
+        0.26287463307380676,
+        0.25870758295059204,
+        0.2714647054672241,
+        0.2988604009151459,
+        0.25675711035728455,
+        0.2656480669975281,
+        0.26087474822998047,
+        0.28224918246269226,
+        0.2756724953651428
+      ],
+      "learning_rate": [
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        9.999999747378752e-06,
+        4.999999873689376e-06
+      ]
+    },
+    "selected_stage": "head (fine-tune did not improve validation loss)"
+  },
+  "versions": {
+    "tensorflow": "2.21.0",
+    "numpy": "2.4.6"
+  },
+  "limitations": [
+    "Experimental small chili dataset; not validated on independent ESP32 captures or lettuce.",
+    "No-leaf backgrounds come from a different source; shortcut learning/domain shift is possible.",
+    "Pretraining data of supplied MobileNetV2 unknown; independent test status cannot be guaranteed.",
+    "Leaf spot/yellowish/curl are visual symptoms, not confirmed bacterial/fungal causes."
+  ]
 }

@@ -77,6 +77,18 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
             "Dùng bẫy dính vàng sinh học xung quanh luống Xà lách và kiểm tra lá non hàng ngày."
         ),
     },
+    "no_leaf": {
+        "label_vi": "Không phát hiện lá cây trong ảnh",
+        "profile": "no_leaf",
+        "action_chili": (
+            "Không phát hiện lá Cây ớt rõ ràng trong khung hình. "
+            "Hãy điều chỉnh góc đặt ESP32-CAM hướng thẳng vào tán lá, đủ sáng và chụp lại."
+        ),
+        "action_lettuce": (
+            "Không phát hiện lá Cây xà lách rõ ràng trong khung hình. "
+            "Hãy điều chỉnh góc đặt camera hướng thẳng vào luống rau và chụp lại."
+        ),
+    },
 }
 
 
@@ -202,6 +214,7 @@ def fuse_multimodal_diagnosis(
     info = _lookup_disease(raw_class)
     profile = info["profile"]
     is_healthy = profile == "healthy"
+    has_leaf = profile != "no_leaf"
     crop_name = str((crop_config or {}).get("crop_name") or "Cây trồng ngoài trời")
     action = info["action_lettuce"] if _crop_is_lettuce(crop_config) else info["action_chili"]
 
@@ -213,7 +226,12 @@ def fuse_multimodal_diagnosis(
     fungal_light = summary["fungal_light_threshold"]
 
     delta = 0.0
-    if not summary["has_sensor_data"]:
+    if profile == "no_leaf":
+        reason = (
+            f"Mô hình nhận diện ảnh không phát hiện lá cây rõ ràng ({cnn_conf * 100:.1f}%). "
+            "Bỏ qua đối chiếu bệnh theo thời tiết để tránh cảnh báo nhầm."
+        )
+    elif not summary["has_sensor_data"]:
         reason = (
             f"Nhận diện qua hình ảnh lá: '{info['label_vi']}' ({cnn_conf * 100:.1f}%). "
             "Chưa có dữ liệu đo thời tiết xung quanh để đối chiếu thêm."
@@ -308,6 +326,7 @@ def fuse_multimodal_diagnosis(
         "cnn_scores": raw_scores,
         "final_diagnosis": info["label_vi"],
         "is_healthy": is_healthy,
+        "has_leaf": has_leaf,
         "multimodal_confidence": final_conf,
         "confidence_delta": round(final_conf - cnn_conf, 4),
         "env_snapshot": {
