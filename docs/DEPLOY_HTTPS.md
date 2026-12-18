@@ -70,16 +70,14 @@ Không bao giờ commit file `.env` thật lên GitHub. Nhập các biến sau t
      - `MQTT_TOPIC=smart_greenhouse/24T_Nhat1/sensors`
      - `MQTT_TLS=false`
      - `DEMO_MODE=false`
-3. Trong `README.md` của HF Space, đặt YAML header ở đầu file:
-   ```yaml
-   ---
-   title: PBL4 Greenhouse API
-   sdk: docker
-   app_port: 7860
-   ---
+3. Đẩy gói mã nguồn sạch (đã tự bật `INSTALL_VISION=true`, `PORT=7860`, kèm header `README.md` chuẩn HF Docker và chỉ ~11,4 MB không dính file > 10 MB) bằng đúng **1 lệnh PowerShell** từ `D:\PBL4`:
+   ```powershell
+   .\scripts\deploy_hf_space.ps1 -SpaceUrl https://huggingface.co/spaces/<username>/<space-name>
    ```
-   Nếu muốn bật luôn **AI nhận diện bệnh lá bằng TensorFlow** trên HF Space, đổi dòng `ARG INSTALL_VISION=false` trong `Dockerfile` của Space thành `ARG INSTALL_VISION=true` trước khi push lên Space.
-4. Truy cập URL cố định: `https://<username>-<space-name>.hf.space/health?check_database=true&check_hardware=true`.
+   *(Khi được hỏi mật khẩu: nhập Username Hugging Face và Access Token có quyền **Write** tạo tại `https://huggingface.co/settings/tokens`.)*
+4. Sau khi trạng thái chuyển **Running** (~2–4 phút build Docker lần đầu), kiểm tra URL cố định:
+   - `https://<username>-<space-name>.hf.space/health?check_database=true&check_hardware=true`
+   - `https://<username>-<space-name>.hf.space/api/ai/disease/info` (xác nhận đã nạp đủ 6 lớp `healthy`, `leaf curl`, `leaf spot`, `whitefly`, `yellowish`, `no_leaf`).
 
 ---
 
