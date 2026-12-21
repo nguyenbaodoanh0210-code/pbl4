@@ -1,10 +1,10 @@
-# PBL4 Greenhouse — ứng dụng Android và iPhone
+# PBL4 SmartGarden — ứng dụng Android và iPhone
 
 App React Native/Expo với giao diện native, dùng API FastAPI của dự án. Không phải WebView và không kết nối trực tiếp PostgreSQL. Cùng tài khoản và cùng địa chỉ API sẽ truy cập cùng dữ liệu với web.
 
 ## Chức năng bản đầu
 
-- Đăng nhập, lưu phiên bằng SecureStore trên Android/iOS; xóa phiên khi đăng xuất hoặc API trả 401.
+- Đăng nhập và đăng ký tài khoản trực tiếp trên app, lưu phiên bằng SecureStore trên Android/iOS; xóa phiên khi đăng xuất hoặc API trả 401.
 - Kiểm tra kết nối API trước khi đăng nhập. Ba màn hình dùng Expo Router; nút quay lại Android từ Máy bơm/Kết nối đưa về Vườn.
 - Chọn vườn, xem từng cảm biến: nhiệt độ, độ ẩm không khí, độ ẩm đất, ánh sáng. Không có pH/N/P/K.
 - Làm mới mỗi 5 giây khi app ở phía trước; có cảnh báo số đo cũ, thiếu dữ liệu và lỗi mạng.
@@ -51,12 +51,12 @@ $env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-17.0.18.8-hotspot'
 .\scripts\build-android.ps1 -ApiUrl 'http://192.168.1.10:8000'
 ```
 
-Script tạo dự án Android từ cấu hình Expo, chạy typecheck/tests rồi build ARM64 với một worker. Kết quả: `mobile/artifacts/PBL4-Greenhouse-demo.apk`. APK này dùng khóa debug của template cho demo nội bộ, **không phải bản ký phát hành lên Play Store**. Không cần bật chế độ gỡ lỗi sau khi app đã được cài.
+Script tạo dự án Android từ cấu hình Expo, chạy typecheck/tests rồi build ARM64 với một worker. Kết quả: `mobile/artifacts/PBL4-SmartGarden-demo.apk`. APK này dùng khóa debug của template cho demo nội bộ, **không phải bản ký phát hành lên Play Store**. Không cần bật chế độ gỡ lỗi sau khi app đã được cài.
 
 Cài bằng ADB sau khi bật gỡ lỗi USB và cho phép máy tính:
 
 ```powershell
-& '..\.taste-skill\android-sdk\platform-tools\adb.exe' install -r '.\artifacts\PBL4-Greenhouse-demo.apk'
+& '..\.taste-skill\android-sdk\platform-tools\adb.exe' install -r '.\artifacts\PBL4-SmartGarden-demo.apk'
 ```
 
 Bộ nhớ đệm npm/Gradle và tệp tạm build đặt dưới `.taste-skill` trên ổ dự án. Windows vẫn có thể tăng pagefile trên ổ C khi thiếu RAM; không chạy đồng thời training AI và build Android trên laptop ít RAM.

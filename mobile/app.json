@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "PBL4 Greenhouse",
-    "slug": "pbl4-greenhouse",
-    "scheme": "pbl4greenhouse",
+    "name": "PBL4 SmartGarden",
+    "slug": "pbl4-smartgarden",
+    "scheme": "pbl4smartgarden",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/pbl4-icon.png",
@@ -14,7 +14,7 @@
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
-        "NSLocalNetworkUsageDescription": "Kết nối máy chủ nhà kính trong mạng Wi-Fi để xem cảm biến và điều khiển tưới."
+        "NSLocalNetworkUsageDescription": "Kết nối máy chủ SmartGarden trong mạng Wi-Fi để xem cảm biến và điều khiển tưới."
       }
     },
     "android": {

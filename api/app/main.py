@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
         runtime.stop()
 
 
-app = FastAPI(title="Smart Outdoor Garden API (MVC)", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="PBL4 SmartGarden API (MVC)", version="2.0.0", lifespan=lifespan)
 
 # Allow cross-origin requests for other machines/phones in the LAN and hardware
 app.add_middleware(

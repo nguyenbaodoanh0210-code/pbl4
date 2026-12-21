@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ApiUrl,
     [string]$AndroidSdk = $env:ANDROID_HOME,
     [string]$JavaHome = $env:JAVA_HOME
@@ -39,6 +39,6 @@ try {
     } finally { Pop-Location }
     $artifacts = Join-Path $mobileRoot 'artifacts'
     New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $mobileRoot 'android/app/build/outputs/apk/release/app-release.apk') -Destination (Join-Path $artifacts 'PBL4-Greenhouse-demo.apk') -Force
-    Write-Output "APK demo: $artifacts\PBL4-Greenhouse-demo.apk"
+    Copy-Item -LiteralPath (Join-Path $mobileRoot 'android/app/build/outputs/apk/release/app-release.apk') -Destination (Join-Path $artifacts 'PBL4-SmartGarden-demo.apk') -Force
+    Write-Output "APK demo: $artifacts\PBL4-SmartGarden-demo.apk"
 } finally { Pop-Location }

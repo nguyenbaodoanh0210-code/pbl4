@@ -79,14 +79,18 @@ export function Field({
         value={value}
         onChangeText={onChange}
         secureTextEntry={password}
-        autoCapitalize="none"
+        autoCapitalize={label.includes("Họ") ? "words" : "none"}
         autoCorrect={false}
         keyboardType={
           password
             ? "default"
             : label.includes("Email")
               ? "email-address"
-              : "url"
+              : label.includes("điện thoại")
+                ? "phone-pad"
+                : label.includes("API")
+                  ? "url"
+                  : "default"
         }
         placeholderTextColor={colors.muted}
       />
@@ -213,6 +217,27 @@ export const s = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: "#fff",
   },
+  authTabs: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  authTab: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fff",
+  },
+  authTabSelected: {
+    backgroundColor: colors.light,
+    borderColor: colors.green,
+  },
+  authTabText: { color: colors.muted, fontSize: 15, fontWeight: "600" },
   tab: {
     flex: 1,
     minHeight: 52,

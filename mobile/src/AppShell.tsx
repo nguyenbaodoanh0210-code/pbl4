@@ -20,7 +20,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Api, ApiError } from "./api";
-import { normalizeServer } from "./domain";
+import { normalizeServer, validateRegistration } from "./domain";
 import type { Garden, Session, User } from "./domain";
 import { loadSession, saveSession } from "./storage";
 import { Button, colors, Field, Note, s } from "./ui";
@@ -45,11 +45,15 @@ function checkedServer(base: string) {
 export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [base, setBase] = useState(
-    process.env.EXPO_PUBLIC_API_URL || "http://",
+    process.env.EXPO_PUBLIC_API_URL || "https://pbl4-greenhouse-api.onrender.com",
   );
+  const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -77,6 +81,7 @@ export default function AppShell() {
   const logout = useCallback(async (message = "") => {
     setSession(null);
     setPassword("");
+    setConfirmPassword("");
     setError(message);
     try {
       await saveSession(null);
@@ -108,6 +113,43 @@ export default function AppShell() {
       await saveSession(next);
       setSession(next);
       setPassword("");
+      setConfirmPassword("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function register() {
+    if (busy || checking) return;
+    setBusy(true);
+    setError("");
+    try {
+      const server = checkedServer(base);
+      const payload = validateRegistration({
+        fullName,
+        email,
+        password,
+        confirmPassword,
+        phoneNumber,
+      });
+      const result = await new Api(server).request<{
+        access_token: string;
+        user: User;
+      }>("/api/auth/register", payload, "POST");
+      if (!result.access_token || !result.user?.user_id)
+        throw new Error(
+          "Phản hồi đăng ký không hợp lệ. Kiểm tra lại máy chủ.",
+        );
+      const next = {
+        base: server,
+        token: result.access_token,
+        user: result.user,
+      };
+      await saveSession(next);
+      setSession(next);
+      setPassword("");
+      setConfirmPassword("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -158,11 +200,39 @@ export default function AppShell() {
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={s.login}
             >
-              <Text style={s.brand}>PBL4 Greenhouse</Text>
+              <Text style={s.brand}>PBL4 SmartGarden</Text>
               <Text style={s.title}>Khu vườn trong tay bạn.</Text>
               <Text style={s.body}>
                 Theo dõi cảm biến và tưới cây từ điện thoại.
               </Text>
+              <View style={s.authTabs}>
+                {(
+                  [
+                    ["login", "Đăng nhập"],
+                    ["register", "Đăng ký"],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: authMode === mode }}
+                    onPress={() => {
+                      setAuthMode(mode);
+                      setError("");
+                    }}
+                    style={[s.authTab, authMode === mode && s.authTabSelected]}
+                  >
+                    <Text
+                      style={[
+                        s.authTabText,
+                        authMode === mode && { color: colors.green },
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
               <View style={s.section}>
                 <Field
                   label="Địa chỉ máy chủ API"
@@ -173,12 +243,8 @@ export default function AppShell() {
                   }}
                 />
                 <Text style={s.hint}>
-                  Ví dụ http://192.168.1.10:8000. Dùng IP máy tính trên cùng
-                  Wi-Fi; 127.0.0.1 trên điện thoại là chính điện thoại.
-                </Text>
-                <Text style={s.hint}>
-                  HTTP chỉ dành cho mạng nội bộ tin cậy. Khi truy cập từ xa,
-                  dùng HTTPS.
+                  Mặc định dùng máy chủ HTTPS của SmartGarden. Nếu chạy nội bộ,
+                  nhập IP LAN máy tính cùng Wi-Fi.
                 </Text>
                 <Button
                   title={checking ? "Đang kiểm tra…" : "Kiểm tra kết nối"}
@@ -187,23 +253,63 @@ export default function AppShell() {
                   disabled={checking || busy}
                 />
                 <Note text={connection} />
+                {authMode === "register" && (
+                  <Field
+                    label="Họ và tên"
+                    value={fullName}
+                    onChange={setFullName}
+                  />
+                )}
                 <Field label="Email" value={email} onChange={setEmail} />
+                {authMode === "register" && (
+                  <Field
+                    label="Số điện thoại (tùy chọn)"
+                    value={phoneNumber}
+                    onChange={setPhoneNumber}
+                  />
+                )}
                 <Field
-                  label="Mật khẩu"
+                  label={
+                    authMode === "register"
+                      ? "Mật khẩu (tối thiểu 12 ký tự)"
+                      : "Mật khẩu"
+                  }
                   value={password}
                   onChange={setPassword}
                   password
                 />
+                {authMode === "register" && (
+                  <Field
+                    label="Xác nhận mật khẩu"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    password
+                  />
+                )}
                 <Note text={error} error />
-                <Button
-                  title={busy ? "Đang đăng nhập…" : "Đăng nhập"}
-                  onPress={login}
-                  disabled={busy || checking || !email.trim() || !password}
-                />
+                {authMode === "register" ? (
+                  <Button
+                    title={busy ? "Đang tạo tài khoản…" : "Tạo tài khoản"}
+                    onPress={register}
+                    disabled={
+                      busy ||
+                      checking ||
+                      !fullName.trim() ||
+                      !email.trim() ||
+                      !password ||
+                      !confirmPassword
+                    }
+                  />
+                ) : (
+                  <Button
+                    title={busy ? "Đang đăng nhập…" : "Đăng nhập"}
+                    onPress={login}
+                    disabled={busy || checking || !email.trim() || !password}
+                  />
+                )}
               </View>
               <Text style={[s.hint, { marginTop: 24 }]}>
-                Dùng tài khoản đã đăng ký trên web PBL4. Dữ liệu được lấy từ
-                cùng máy chủ.
+                Tài khoản dùng chung giữa ứng dụng di động và web SmartGarden.
               </Text>
             </ScrollView>
           </KeyboardAvoidingView>
@@ -306,7 +412,7 @@ function Workspace({
     <WorkspaceContext.Provider value={state}>
       <View style={s.flex}>
         <View style={s.header}>
-          <Text style={s.brand}>PBL4 Greenhouse</Text>
+          <Text style={s.brand}>PBL4 SmartGarden</Text>
           <Text style={s.hint}>{session.user.full_name}</Text>
         </View>
         {pathname !== "/connection" &&
@@ -389,7 +495,7 @@ export function GardenScreen({ pump = false }: { pump?: boolean }) {
       <View style={s.content}>
         <Text style={s.title}>Chưa có vườn</Text>
         <Text style={s.body}>
-          Tạo vườn trên web PBL4 bằng tài khoản này, sau đó tải lại.
+          Tạo vườn trên web SmartGarden bằng tài khoản này, sau đó tải lại.
         </Text>
         <Button title="Tải lại" onPress={reload} />
       </View>

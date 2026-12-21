@@ -121,6 +121,32 @@ export function pumpCommand(pump: Pump, on: boolean) {
     reason: on ? "Bật có thời hạn từ app điện thoại" : "Dừng từ app điện thoại",
   };
 }
+export function validateRegistration(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  phoneNumber?: string;
+}) {
+  const full_name = input.fullName.trim();
+  const email = input.email.trim();
+  const phone_number = (input.phoneNumber || "").trim();
+  if (!full_name) throw new Error("Vui lòng nhập họ và tên.");
+  if (!email || !email.includes("@"))
+    throw new Error("Vui lòng nhập địa chỉ email hợp lệ.");
+  if (input.password.length < 12)
+    throw new Error("Mật khẩu đăng ký phải có ít nhất 12 ký tự.");
+  if (input.password.length > 128)
+    throw new Error("Mật khẩu tối đa 128 ký tự.");
+  if (input.password !== input.confirmPassword)
+    throw new Error("Mật khẩu xác nhận không khớp.");
+  return {
+    full_name,
+    email,
+    password: input.password,
+    ...(phone_number ? { phone_number } : {}),
+  };
+}
 // Each view/session owns its response generation; late replies cannot overwrite another garden.
 export class RequestScope {
   private generation = 0;

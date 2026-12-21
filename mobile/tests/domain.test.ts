@@ -8,6 +8,7 @@ import {
   pumpLabel,
   RequestScope,
   timestamp,
+  validateRegistration,
 } from "../src/domain.ts";
 import type { Pump } from "../src/domain.ts";
 
@@ -85,4 +86,62 @@ test("late responses are invalidated by session or garden change", () => {
   scope.invalidate();
   assert.equal(scope.current(old), false);
   assert.equal(scope.current(scope.next()), true);
+});
+test("registration validation enforces minimum password length, confirmation and clean payload", () => {
+  assert.deepEqual(
+    validateRegistration({
+      fullName: "  Nguyễn Văn A ",
+      email: "  farmer@smartgarden.vn ",
+      password: "SmartGarden@2026",
+      confirmPassword: "SmartGarden@2026",
+      phoneNumber: " 0901234567 ",
+    }),
+    {
+      full_name: "Nguyễn Văn A",
+      email: "farmer@smartgarden.vn",
+      password: "SmartGarden@2026",
+      phone_number: "0901234567",
+    },
+  );
+  assert.equal(
+    "phone_number" in
+      validateRegistration({
+        fullName: "Nông dân",
+        email: "a@b.com",
+        password: "SmartGarden@2026",
+        confirmPassword: "SmartGarden@2026",
+        phoneNumber: "   ",
+      }),
+    false,
+  );
+  assert.throws(
+    () =>
+      validateRegistration({
+        fullName: "",
+        email: "a@b.com",
+        password: "SmartGarden@2026",
+        confirmPassword: "SmartGarden@2026",
+      }),
+    /họ và tên/,
+  );
+  assert.throws(
+    () =>
+      validateRegistration({
+        fullName: "Nông dân",
+        email: "a@b.com",
+        password: "short",
+        confirmPassword: "short",
+      }),
+    /12 ký tự/,
+  );
+  assert.throws(
+    () =>
+      validateRegistration({
+        fullName: "Nông dân",
+        email: "a@b.com",
+        password: "SmartGarden@2026",
+        confirmPassword: "Different@2026",
+      }),
+    /không khớp/,
+  );
 });

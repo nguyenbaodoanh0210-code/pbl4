@@ -224,7 +224,7 @@ export function GardenPanel({
       {data && tab === "Vườn" && (
         <>
           {!data.devices.length && (
-            <Note text="Chưa có cảm biến trong vườn này. Thêm và cấu hình thiết bị trên web PBL4." />
+            <Note text="Chưa có cảm biến trong vườn này. Thêm và cấu hình thiết bị trên web SmartGarden." />
           )}
           {data.devices.map((device) => {
             const value = data.readings[device.device_id];
