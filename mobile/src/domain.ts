@@ -60,6 +60,60 @@ export type PumpLog = {
   created_at: string;
 };
 export type PumpPayload = { actuators: Pump[]; recent_logs: PumpLog[] };
+export type CameraLog = {
+  log_id: string;
+  device_id: string | null;
+  greenhouse_id: string;
+  area_id: string | null;
+  image_endpoint?: string;
+  timestamp: string | null;
+  trigger_type?: string;
+  cnn_diagnosis?: string | null;
+  cnn_confidence?: number | null;
+  cnn_scores?: Record<string, number>;
+  ai_diagnosis?: string | null;
+  confidence_score?: number | null;
+  multimodal_reason?: string | null;
+  recommended_action?: string | null;
+  temperature_at_capture?: number | null;
+  humidity_at_capture?: number | null;
+  light_at_capture?: number | null;
+  model_version?: string | null;
+  status: string;
+};
+export type RecommendationItem = {
+  rec_id: string;
+  device_id: string | null;
+  area_id: string | null;
+  camera_log_id?: string | null;
+  source_type?: string | null;
+  created_at: string;
+  condition_diagnosis: string;
+  fertilizer_action: string;
+  action_note?: string | null;
+  status: string;
+};
+export type NotificationItem = {
+  notification_id: string;
+  greenhouse_id: string | null;
+  area_id: string | null;
+  device_id: string | null;
+  title: string;
+  message: string;
+  severity: string;
+  category?: string | null;
+  status: string;
+  created_at: string;
+  read_at?: string | null;
+};
+export type MetricRange = { min: number; avg: number; max: number; count: number };
+export type ReadingSummary = {
+  count: number;
+  soil_moisture: MetricRange | null;
+  temperature: MetricRange | null;
+  humidity: MetricRange | null;
+  light_level: MetricRange | null;
+};
 
 export function normalizeServer(input: string): string {
   const value = input.trim();
@@ -159,4 +213,56 @@ export class RequestScope {
   invalidate() {
     ++this.generation;
   }
+}
+
+function metricRange(values: (number | null | undefined)[]): MetricRange | null {
+  const nums = values.filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v),
+  );
+  if (!nums.length) return null;
+  const sum = nums.reduce((a, b) => a + b, 0);
+  return {
+    min: Math.round(Math.min(...nums) * 10) / 10,
+    avg: Math.round((sum / nums.length) * 10) / 10,
+    max: Math.round(Math.max(...nums) * 10) / 10,
+    count: nums.length,
+  };
+}
+export function summarizeReadings(rows: Reading[]): ReadingSummary {
+  return {
+    count: rows.length,
+    soil_moisture: metricRange(rows.map((r) => r.soil_moisture)),
+    temperature: metricRange(rows.map((r) => r.temperature)),
+    humidity: metricRange(rows.map((r) => r.humidity)),
+    light_level: metricRange(rows.map((r) => r.light_level)),
+  };
+}
+export function cameraImageUri(base: string, logId: string): string {
+  return `${normalizeServer(base)}/api/camera/logs/${encodeURIComponent(logId)}/image`;
+}
+export function cameraStatusLabel(status?: string | null): string {
+  return (
+    (
+      {
+        NEW: "Mới",
+        REVIEWED: "Đã xem",
+        RESOLVED: "Đã xử lý",
+      } as Record<string, string>
+    )[(status || "").toUpperCase()] ||
+    status ||
+    "Mới"
+  );
+}
+export function severityLabel(severity?: string | null): string {
+  return (
+    (
+      {
+        CRITICAL: "Khẩn cấp",
+        WARNING: "Cảnh báo",
+        INFO: "Thông tin",
+      } as Record<string, string>
+    )[(severity || "").toUpperCase()] ||
+    severity ||
+    "Thông tin"
+  );
 }

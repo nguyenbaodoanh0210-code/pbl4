@@ -25,6 +25,8 @@ import type { Garden, Session, User } from "./domain";
 import { loadSession, saveSession } from "./storage";
 import { Button, colors, Field, Note, s } from "./ui";
 import { GardenPanel } from "./GardenPanel";
+import { CameraPanel } from "./CameraPanel";
+import { AlertsPanel } from "./AlertsPanel";
 
 function checkedServer(base: string) {
   const server = normalizeServer(base);
@@ -406,6 +408,8 @@ function Workspace({
   const tabs = [
     { name: "Vườn", href: "/" },
     { name: "Máy bơm", href: "/pump" },
+    { name: "Camera AI", href: "/camera" },
+    { name: "Cảnh báo", href: "/alerts" },
     { name: "Kết nối", href: "/connection" },
   ] as const;
   return (
@@ -509,6 +513,74 @@ export function GardenScreen({ pump = false }: { pump?: boolean }) {
       expired={expired}
     />
   );
+}
+
+export function CameraScreen() {
+  const { api, gardens, gardenId, busy, error, reload, logout } =
+    useWorkspace();
+  const expired = useCallback(() => {
+    void logout("Phiên đã hết hạn. Hãy đăng nhập lại.");
+  }, [logout]);
+  if (busy)
+    return (
+      <View style={s.loading}>
+        <ActivityIndicator color={colors.green} />
+        <Text style={s.body}>Đang tải vườn của bạn…</Text>
+      </View>
+    );
+  if (error)
+    return (
+      <View style={s.content}>
+        <Note text={error} error />
+        <Button title="Thử tải lại" onPress={reload} />
+      </View>
+    );
+  const garden = gardens.find((g) => g.greenhouse_id === gardenId);
+  if (!garden)
+    return (
+      <View style={s.content}>
+        <Text style={s.title}>Chưa có vườn</Text>
+        <Text style={s.body}>
+          Tạo vườn trên web SmartGarden bằng tài khoản này, sau đó tải lại.
+        </Text>
+        <Button title="Tải lại" onPress={reload} />
+      </View>
+    );
+  return <CameraPanel key={gardenId} api={api} garden={garden} expired={expired} />;
+}
+
+export function AlertsScreen() {
+  const { api, gardens, gardenId, busy, error, reload, logout } =
+    useWorkspace();
+  const expired = useCallback(() => {
+    void logout("Phiên đã hết hạn. Hãy đăng nhập lại.");
+  }, [logout]);
+  if (busy)
+    return (
+      <View style={s.loading}>
+        <ActivityIndicator color={colors.green} />
+        <Text style={s.body}>Đang tải vườn của bạn…</Text>
+      </View>
+    );
+  if (error)
+    return (
+      <View style={s.content}>
+        <Note text={error} error />
+        <Button title="Thử tải lại" onPress={reload} />
+      </View>
+    );
+  const garden = gardens.find((g) => g.greenhouse_id === gardenId);
+  if (!garden)
+    return (
+      <View style={s.content}>
+        <Text style={s.title}>Chưa có vườn</Text>
+        <Text style={s.body}>
+          Tạo vườn trên web SmartGarden bằng tài khoản này, sau đó tải lại.
+        </Text>
+        <Button title="Tải lại" onPress={reload} />
+      </View>
+    );
+  return <AlertsPanel key={gardenId} api={api} garden={garden} expired={expired} />;
 }
 
 export function ConnectionScreen() {

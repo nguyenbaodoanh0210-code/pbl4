@@ -5,13 +5,15 @@ App React Native/Expo với giao diện native, dùng API FastAPI của dự án
 ## Chức năng bản đầu
 
 - Đăng nhập và đăng ký tài khoản trực tiếp trên app, lưu phiên bằng SecureStore trên Android/iOS; xóa phiên khi đăng xuất hoặc API trả 401.
-- Kiểm tra kết nối API trước khi đăng nhập. Ba màn hình dùng Expo Router; nút quay lại Android từ Máy bơm/Kết nối đưa về Vườn.
-- Chọn vườn, xem từng cảm biến: nhiệt độ, độ ẩm không khí, độ ẩm đất, ánh sáng. Không có pH/N/P/K.
+- Kiểm tra kết nối API trước khi đăng nhập. Năm màn hình dùng Expo Router (**Vườn, Máy bơm, Camera AI, Cảnh báo, Kết nối**); nút quay lại Android từ các tab khác đưa về Vườn.
+- Chọn vườn, xem từng cảm biến: nhiệt độ, độ ẩm không khí, độ ẩm đất, ánh sáng kèm **lịch sử cảm biến gần đây** (thấp / trung bình / cao + danh sách mốc đo). Không có pH/N/P/K.
+- **Camera AI 6 lớp & Multimodal:** gửi lệnh chụp từ xa tới ESP32-CAM (chờ đúng mã chụp tối đa 90s), chụp trực tiếp bằng camera điện thoại hoặc chọn ảnh từ thư viện để chẩn đoán bằng MobileNetV2 6 lớp (`healthy`, `leaf curl`, `leaf spot`, `whitefly`, `yellowish`, `no_leaf`), xem ảnh bảo mật, phân tích Multimodal và cập nhật trạng thái (`Đã xem` / `Đã xử lý`).
+- **Khuyến nghị & Cảnh báo:** xem danh sách khuyến nghị chăm sóc (đánh dấu đã áp dụng) và thông báo cảnh báo môi trường/bệnh (đánh dấu đã đọc).
 - Làm mới mỗi 5 giây khi app ở phía trước; có cảnh báo số đo cũ, thiếu dữ liệu và lỗi mạng.
 - Bật bơm có xác nhận, dừng bơm về chế độ thủ công; dùng nguyên cơ chế kiểm tra an toàn của API.
 - Phân biệt yêu cầu bật/dừng với phản hồi thật từ board; không tự gửi lại lệnh khi mất mạng.
 - Xem thời điểm bắt đầu/dự kiến dừng, lần tưới gần nhất/kế tiếp, thống kê và lịch sử lệnh. Hiển thị dự báo API cung cấp, tách khỏi số đo cảm biến.
-- Hiệu chuẩn, gắn thiết bị, thiết lập chế độ/tưới tự động, camera và AI vẫn thực hiện trên web ở bản này.
+- Quản trị tạo/sửa/xóa vườn, khu vực, gắn thiết bị và cấu hình ngưỡng tự tưới tiếp tục thực hiện trên web SmartGarden.
 
 ## Sử dụng với phần cứng
 

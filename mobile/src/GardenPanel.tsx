@@ -15,6 +15,7 @@ import {
   pumpCommand,
   pumpLabel,
   RequestScope,
+  summarizeReadings,
 } from "./domain";
 import type {
   Area,
@@ -30,6 +31,7 @@ type Snapshot = {
   devices: Device[];
   areas: Area[];
   readings: Record<string, Reading | null>;
+  histories: Record<string, Reading[]>;
   sensorErrors: Record<string, string>;
   pumps: PumpPayload;
 };
@@ -49,6 +51,9 @@ export function GardenPanel({
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [commandBusy, setCommandBusy] = useState(false);
+  const [expandedHistory, setExpandedHistory] = useState<
+    Record<string, boolean>
+  >({});
   const [now, setNow] = useState(() => Date.now());
   const alive = useRef(true);
   const reading = useRef(false);
@@ -79,19 +84,25 @@ export function GardenPanel({
       const sensorErrors: Record<string, string> = {};
       const entries = await Promise.all(
         devices.map(async (d) => {
+          const encoded = encodeURIComponent(d.device_id);
+          let latest: Reading | null = null;
+          let history: Reading[] = [];
           try {
-            return [
-              d.device_id,
-              await api.request<Reading>(
-                `/api/sensors/${encodeURIComponent(d.device_id)}/latest`,
-              ),
-            ] as const;
+            latest = await api.request<Reading>(`/api/sensors/${encoded}/latest`);
           } catch (e) {
             if (e instanceof ApiError && e.status === 401) throw e;
             if (!(e instanceof ApiError && e.status === 404))
               sensorErrors[d.device_id] = (e as Error).message;
-            return [d.device_id, null] as const;
           }
+          try {
+            const rows = await api.request<Reading[]>(
+              `/api/sensors/${encoded}?limit=24`,
+            );
+            history = Array.isArray(rows) ? rows : [];
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 401) throw e;
+          }
+          return [d.device_id, latest, history] as const;
         }),
       );
       if (alive.current && scope.current.current(generation)) {
@@ -99,7 +110,10 @@ export function GardenPanel({
           devices,
           areas,
           pumps,
-          readings: Object.fromEntries(entries),
+          readings: Object.fromEntries(entries.map(([id, lat]) => [id, lat])),
+          histories: Object.fromEntries(
+            entries.map(([id, , hist]) => [id, hist]),
+          ),
           sensorErrors,
         });
         setError("");
@@ -259,6 +273,79 @@ export function GardenPanel({
                   ))}
                 </View>
                 <Text style={s.hint}>Đo lúc {date(value?.timestamp)}</Text>
+                {(() => {
+                  const history = data.histories[device.device_id] || [];
+                  if (!history.length) return null;
+                  const summary = summarizeReadings(history);
+                  const open = !!expandedHistory[device.device_id];
+                  return (
+                    <View style={s.card}>
+                      <Button
+                        title={
+                          open
+                            ? `Ẩn lịch sử cảm biến (${summary.count} mẫu)`
+                            : `Xem lịch sử cảm biến (${summary.count} mẫu)`
+                        }
+                        secondary
+                        onPress={() =>
+                          setExpandedHistory((prev) => ({
+                            ...prev,
+                            [device.device_id]: !prev[device.device_id],
+                          }))
+                        }
+                      />
+                      {open && (
+                        <>
+                          <Text style={s.label}>
+                            Thống kê {summary.count} mốc gần nhất (Thấp / TB /
+                            Cao)
+                          </Text>
+                          {summary.soil_moisture && (
+                            <Text style={s.hint}>
+                              Độ ẩm đất: {summary.soil_moisture.min}% /{" "}
+                              {summary.soil_moisture.avg}% /{" "}
+                              {summary.soil_moisture.max}%
+                            </Text>
+                          )}
+                          {summary.temperature && (
+                            <Text style={s.hint}>
+                              Nhiệt độ: {summary.temperature.min}°C /{" "}
+                              {summary.temperature.avg}°C /{" "}
+                              {summary.temperature.max}°C
+                            </Text>
+                          )}
+                          {summary.humidity && (
+                            <Text style={s.hint}>
+                              Độ ẩm KK: {summary.humidity.min}% /{" "}
+                              {summary.humidity.avg}% / {summary.humidity.max}%
+                            </Text>
+                          )}
+                          {summary.light_level && (
+                            <Text style={s.hint}>
+                              Ánh sáng: {summary.light_level.min} /{" "}
+                              {summary.light_level.avg} /{" "}
+                              {summary.light_level.max} lux
+                            </Text>
+                          )}
+                          {history.slice(0, 12).map((row, index) => (
+                            <View
+                              key={`${row.timestamp}-${index}`}
+                              style={s.historyRow}
+                            >
+                              <Text style={s.hint}>{date(row.timestamp)}</Text>
+                              <Text style={s.body}>
+                                Đất {measurement(row.soil_moisture, "%")} ·{" "}
+                                {measurement(row.temperature, "°C")} · KK{" "}
+                                {measurement(row.humidity, "%")} ·{" "}
+                                {measurement(row.light_level, " lux")}
+                              </Text>
+                            </View>
+                          ))}
+                        </>
+                      )}
+                    </View>
+                  );
+                })()}
               </View>
             );
           })}

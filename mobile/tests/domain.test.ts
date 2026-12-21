@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cameraImageUri,
+  cameraStatusLabel,
   isFresh,
   measurement,
   normalizeServer,
   pumpCommand,
   pumpLabel,
   RequestScope,
+  severityLabel,
+  summarizeReadings,
   timestamp,
   validateRegistration,
 } from "../src/domain.ts";
@@ -144,4 +148,36 @@ test("registration validation enforces minimum password length, confirmation and
       }),
     /không khớp/,
   );
+});
+test("sensor history summary and camera/alert label helpers handle missing values safely", () => {
+  const summary = summarizeReadings([
+    {
+      timestamp: "2026-12-21T01:00:00Z",
+      soil_moisture: 40,
+      temperature: 26,
+      humidity: 70,
+      light_level: null,
+    },
+    {
+      timestamp: "2026-12-21T01:05:00Z",
+      soil_moisture: 50,
+      temperature: 28,
+      humidity: null,
+      light_level: null,
+    },
+  ]);
+  assert.equal(summary.count, 2);
+  assert.deepEqual(summary.soil_moisture, {
+    min: 40,
+    avg: 45,
+    max: 50,
+    count: 2,
+  });
+  assert.equal(summary.light_level, null);
+  assert.equal(
+    cameraImageUri("https://pbl4-greenhouse-api.onrender.com/", "cam-1"),
+    "https://pbl4-greenhouse-api.onrender.com/api/camera/logs/cam-1/image",
+  );
+  assert.equal(cameraStatusLabel("RESOLVED"), "Đã xử lý");
+  assert.equal(severityLabel("CRITICAL"), "Khẩn cấp");
 });

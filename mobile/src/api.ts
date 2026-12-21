@@ -77,4 +77,48 @@ export class Api {
     }
     throw new Error("Danh sách quá lớn. Vui lòng dùng giao diện web.");
   }
+  async uploadForm<T>(
+    path: string,
+    formData: FormData,
+    timeoutMs = 45000,
+  ): Promise<T> {
+    if (!path.startsWith("/api/"))
+      throw new Error("Đường dẫn API không hợp lệ");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(this.base + path, {
+        method: "POST",
+        signal: controller.signal,
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+        },
+        body: formData,
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detail = payload?.detail;
+        const message =
+          typeof detail === "string"
+            ? detail
+            : `Máy chủ trả lỗi ${response.status}.`;
+        throw new ApiError(message, response.status);
+      }
+      if (payload === null)
+        throw new Error(
+          "Máy chủ không trả dữ liệu JSON. Kiểm tra địa chỉ API.",
+        );
+      return payload as T;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (error instanceof Error && error.message.includes("JSON")) throw error;
+      throw new Error(
+        "Không tải ảnh lên được. Kiểm tra mạng và thử lại (Render Free có thể cần ~30 giây để khởi động lại).",
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }

@@ -37,6 +37,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Cho phép PBL4 SmartGarden dùng máy ảnh để chụp ảnh lá cây chẩn đoán bệnh AI.",
+          "photosPermission": "Cho phép PBL4 SmartGarden chọn ảnh lá cây từ thư viện để chẩn đoán bệnh AI."
+        }
+      ],
       "./plugins/withLocalNetwork.cjs",
       "./plugins/withBuildSettings.cjs",
       "expo-status-bar"

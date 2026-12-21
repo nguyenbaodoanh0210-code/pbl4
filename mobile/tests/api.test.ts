@@ -56,3 +56,27 @@ test("failed mutations are not retried; uncertainty is shown to the user", async
     globalThis.fetch = original;
   }
 });
+test("uploadForm sends multipart FormData with Bearer token and without overriding Content-Type", async () => {
+  const original = globalThis.fetch;
+  let capturedInit: RequestInit | undefined;
+  globalThis.fetch = async (_input, init) => {
+    capturedInit = init;
+    return new Response(
+      JSON.stringify({ camera_log: { log_id: "cam-1", status: "NEW" } }),
+      { status: 201 },
+    );
+  };
+  try {
+    const form = new FormData();
+    form.append("greenhouse_id", "g1");
+    const res = await new Api("https://example.com", "tok").uploadForm<{
+      camera_log: { log_id: string };
+    }>("/api/camera/diagnose", form);
+    assert.equal(res.camera_log.log_id, "cam-1");
+    const headers = capturedInit?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Bearer tok");
+    assert.equal("Content-Type" in headers, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
