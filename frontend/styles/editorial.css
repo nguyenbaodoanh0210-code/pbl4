@@ -218,14 +218,48 @@
   border-top:1px solid var(--line);
 }
 
+.app-shell:not(.auth-mode) .sensor-status-banner{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
 .app-shell:not(.auth-mode) .pump-card-header{
   display:flex;
   justify-content:space-between;
   align-items:flex-start;
   gap:12px;
-  margin-bottom:18px;
+  margin-bottom:14px;
 }
 .app-shell:not(.auth-mode) .pump-card-header .card-title{margin:4px 0 0}
+.app-shell:not(.auth-mode) .pump-alert-box{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  margin:0 0 14px;
+}
+.app-shell:not(.auth-mode) .pump-alert-box strong{font-size:13px}
+.app-shell:not(.auth-mode) .pump-status-meta{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px 14px;
+  padding:12px 14px;
+  margin-bottom:16px;
+  background:#f8faf6;
+  border:1px solid var(--line);
+  border-radius:2px;
+}
+.app-shell:not(.auth-mode) .pump-status-meta span{
+  display:block;
+  font-size:11px;
+  color:var(--muted);
+}
+.app-shell:not(.auth-mode) .pump-status-meta strong{
+  display:block;
+  margin-top:2px;
+  font-size:13px;
+  color:var(--ink);
+}
 .app-shell:not(.auth-mode) .pump-mode-block{margin-bottom:16px}
 .app-shell:not(.auth-mode) .pump-mode-toggle{min-width:0;width:100%}
 .app-shell:not(.auth-mode) .pump-switch-panel{
@@ -242,18 +276,87 @@
   border-color:#c6dfc8;
 }
 .app-shell:not(.auth-mode) .pump-switch-copy strong{display:block;font-size:16px;color:var(--ink)}
+.app-shell:not(.auth-mode) .pump-btn-row{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+.app-shell:not(.auth-mode) .pump-action-btn,
 .app-shell:not(.auth-mode) .pump-toggle-btn{width:100%}
 .app-shell:not(.auth-mode) .pump-stop-btn{border-color:#d8b7b3;color:var(--red)}
 .app-shell:not(.auth-mode) .pump-stop-btn:not(:disabled):hover{background:var(--red-bg);border-color:var(--red)}
+.app-shell:not(.auth-mode) .pump-rules-list{
+  margin:12px 0 0;
+  padding:12px 14px 12px 28px;
+  background:#f8faf6;
+  border:1px solid var(--line);
+  border-radius:2px;
+  color:#4c5d53;
+}
+.app-shell:not(.auth-mode) .pump-rules-list li{margin:4px 0}
 .app-shell:not(.auth-mode) .pump-auto-note{margin:12px 0 0;color:#55665c}
 .app-shell:not(.auth-mode) .pump-feedback{margin:12px 0 0}
 .app-shell:not(.auth-mode) .pump-history{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
-.app-shell:not(.auth-mode) .pump-history-title{font:700 13px 'Manrope',sans-serif;color:var(--ink);margin-bottom:10px}
+.app-shell:not(.auth-mode) .pump-history-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  margin-bottom:8px;
+}
+.app-shell:not(.auth-mode) .pump-history-title{font:700 13px 'Manrope',sans-serif;color:var(--ink);margin:0}
 .app-shell:not(.auth-mode) .pump-log-item{padding:10px 0;border-bottom:1px solid var(--line)}
+.app-shell:not(.auth-mode) .pump-log-item.is-session{
+  background:#f9fbf7;
+  padding:10px 12px;
+  margin:6px 0;
+  border:1px solid var(--line);
+  border-radius:2px;
+}
 .app-shell:not(.auth-mode) .pump-log-item:last-child{border-bottom:0;padding-bottom:0}
+.app-shell:not(.auth-mode) .pump-log-item.is-session:last-child{border-bottom:1px solid var(--line);padding-bottom:10px}
 .app-shell:not(.auth-mode) .pump-log-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--ink)}
 .app-shell:not(.auth-mode) .pump-log-head span{font-size:12px;color:var(--muted)}
-.app-shell:not(.auth-mode) .pump-log-item .tiny{margin:4px 0 0;font-size:13px}
+.app-shell:not(.auth-mode) .pump-log-badges{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-top:5px;
+}
+.app-shell:not(.auth-mode) .pump-source-tag,
+.app-shell:not(.auth-mode) .pump-ack-tag{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 7px;
+  border-radius:2px;
+  font-size:11px;
+  font-weight:600;
+  background:var(--green-soft);
+  color:var(--green-dark);
+}
+.app-shell:not(.auth-mode) .pump-source-tag.pending{background:var(--amber-bg);color:var(--amber)}
+.app-shell:not(.auth-mode) .pump-source-tag.error{background:var(--red-bg);color:var(--red)}
+.app-shell:not(.auth-mode) .pump-ack-tag.is-ack{background:#eef4ec;color:#2e5b3f}
+.app-shell:not(.auth-mode) .pump-ack-tag.is-pending{background:var(--amber-bg);color:var(--amber)}
+.app-shell:not(.auth-mode) .pump-log-item .tiny{margin:5px 0 0;font-size:13px}
+.app-shell:not(.auth-mode) .history-pump-card{padding:22px}
+.app-shell:not(.auth-mode) .history-pump-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-bottom:12px;
+}
+.app-shell:not(.auth-mode) .history-pump-head .card-title{margin:4px 0 0}
+.app-shell:not(.auth-mode) .history-pump-pills{display:flex;flex-wrap:wrap;gap:6px}
+.app-shell:not(.auth-mode) .history-status-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-top:10px;
+}
 
 @media(max-width:1023px){
   .app-shell:not(.auth-mode) .metric-grid.metric-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}

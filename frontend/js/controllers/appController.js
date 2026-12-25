@@ -249,14 +249,15 @@ async function refreshLiveSensors() {
 
   liveRefreshBusy = true;
   try {
-    const [logs, devices] = await Promise.all([
+    const [logs, devices, notifications] = await Promise.all([
       device?.device_id
         ? apiRequest('/api/sensors/' + encodeURIComponent(device.device_id) + '?limit=200').catch(
             (err) => (err?.status === 404 ? [] : null)
           )
         : Promise.resolve(null),
       apiRequest('/api/devices').catch(() => null),
-      state.page === 'home' && garden?.greenhouse_id
+      apiRequest('/api/notifications?limit=50').catch(() => null),
+      garden?.greenhouse_id
         ? refreshGardenActuators(garden.greenhouse_id).catch(() => null)
         : Promise.resolve(null),
     ]);
@@ -266,6 +267,9 @@ async function refreshLiveSensors() {
     }
     if (Array.isArray(devices)) {
       state.devices = devices;
+    }
+    if (Array.isArray(notifications)) {
+      state.notifications = notifications;
     }
     render();
   } catch {

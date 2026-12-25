@@ -1,7 +1,7 @@
 /**
  * Frontend MVC — View 1: Environment Dashboard (Giao diện Giám sát Môi trường)
- * Displays real-time NodeMCU v2.0.0 metrics (DHT22 Temp/Humidity + LDR Light),
- * inline Analytics trend chart, and outdoor Water Pump control (Manual & Auto).
+ * Displays real-time ESP32-S3 metrics (DHT22 Temp/Humidity + Soil Moisture + LDR Light),
+ * inline Analytics trend chart, and outdoor Water Pump control (Manual & 4-tier Auto).
  */
 
 import {
@@ -14,7 +14,9 @@ import {
   esc,
   fmt,
   formatDate,
+  formatRelativeTime,
   getPeriodLogs,
+  latestPumpAlert,
   latestReading,
   state,
 } from '../models/store.js';
@@ -23,6 +25,7 @@ import {
   gardenPicker,
   metricCard,
   pill,
+  renderPumpLogItem,
   sensorNodePicker,
   sensorStatusBanner,
 } from './components.js';
@@ -34,14 +37,34 @@ function renderPumpControlCard(garden) {
   const isOn = Boolean(pump?.is_on);
   const isAuto = mode === 'AUTO';
   const busy = state.pumpBusy;
-  const rules = pump?.auto_rules || {};
+  const pumpAlert = latestPumpAlert(garden.greenhouse_id);
+  const latestLog = logs[0] || null;
 
   const changedByMap = {
-    USER: 'Điều khiển thủ công',
-    AUTO_RULE: 'Luật tự động ngoài trời',
+    USER: 'Điều khiển từ Web',
+    ESP_DEVICE: 'Thiết bị ESP32-S3',
+    AUTO_RULE: 'Luật tự động',
     AI: 'Đề xuất AI',
   };
   const changedByLabel = changedByMap[pump?.last_changed_by] || 'Hệ thống';
+
+  const statusPillVariant = pumpAlert?.severity === 'CRITICAL'
+    ? 'error'
+    : isOn
+      ? ''
+      : 'offline';
+  const statusPillText = pumpAlert?.severity === 'CRITICAL'
+    ? 'Cảnh báo bơm'
+    : isOn
+      ? 'Đang tưới'
+      : 'Đang tắt';
+
+  const alertHtml = pumpAlert
+    ? '<div class="banner ' + (pumpAlert.severity === 'CRITICAL' ? 'danger' : 'warning') + ' pump-alert-box" role="alert">' +
+      '<strong>' + esc(pumpAlert.title) + '</strong>' +
+      '<span>' + esc(pumpAlert.message) + ' · ' + esc(formatRelativeTime(pumpAlert.created_at)) + '</span>' +
+      '</div>'
+    : '';
 
   const feedbackHtml = state.pumpError
     ? '<div class="banner danger pump-feedback" role="alert">' + esc(state.pumpError) + '</div>'
@@ -50,27 +73,31 @@ function renderPumpControlCard(garden) {
       : '';
 
   const recentLogsHtml = logs.length
-    ? '<div class="pump-history"><div class="pump-history-title">Lịch sử điều khiển gần đây</div>' +
-      logs
-        .slice(0, 3)
-        .map(
-          (log) =>
-            '<div class="pump-log-item">' +
-            '<div class="pump-log-head"><strong>' +
-            esc(log.action === 'TURN_ON' ? 'Bật bơm' : log.action === 'TURN_OFF' ? 'Tắt bơm' : 'Đổi chế độ') +
-            '</strong><span>' + formatDate(log.created_at) + '</span></div>' +
-            '<p class="tiny">' + esc(log.reason || 'Đã ghi nhận lệnh.') + '</p>' +
-            '</div>'
-        )
-        .join('') +
+    ? '<div class="pump-history">' +
+      '<div class="pump-history-header">' +
+      '<div class="pump-history-title">Lịch sử bơm &amp; tưới gần đây</div>' +
+      '<button type="button" class="link-button" data-page="history">Xem tất cả →</button>' +
+      '</div>' +
+      logs.slice(0, 4).map(renderPumpLogItem).join('') +
       '</div>'
-    : '<p class="tiny" style="margin-top:14px">Chưa có lịch sử bật/tắt bơm nước.</p>';
+    : '<p class="tiny" style="margin-top:14px">Chưa có lịch sử phiên tưới hoặc bật/tắt bơm nước.</p>';
 
   return (
     '<section class="card pump-control-card" aria-labelledby="pump-card-title">' +
     '<div class="pump-card-header">' +
-    '<div><div class="tag">ĐIỀU KHIỂN THIẾT BỊ NGOÀI TRỜI</div><h3 id="pump-card-title" class="card-title">Bơm nước tưới vườn</h3></div>' +
-    pill(isOn ? 'Đang bật' : 'Đang tắt', isOn ? '' : 'offline') +
+    '<div><div class="tag">ĐIỀU KHIỂN MÁY BƠM · ESP32-S3 MQTT</div><h3 id="pump-card-title" class="card-title">Bơm nước tưới vườn</h3></div>' +
+    pill(statusPillText, statusPillVariant) +
+    '</div>' +
+
+    alertHtml +
+
+    '<div class="pump-status-meta">' +
+    '<div><span>Chế độ</span><strong>' + (isAuto ? 'Tự động (Auto)' : 'Thủ công (Manual)') + '</strong></div>' +
+    '<div><span>Nguồn cập nhật</span><strong>' + esc(changedByLabel) + '</strong></div>' +
+    '<div><span>Đồng bộ gần nhất</span><strong>' + esc(formatRelativeTime(pump?.updated_at)) + '</strong></div>' +
+    '<div><span>Trạng thái MQTT</span><strong>' +
+    (latestLog ? (latestLog.ack_status === 'ACK' ? 'Đã xác nhận' : 'Chờ phản hồi') : 'Sẵn sàng') +
+    '</strong></div>' +
     '</div>' +
 
     '<div class="pump-mode-block">' +
@@ -83,22 +110,32 @@ function renderPumpControlCard(garden) {
 
     '<div class="pump-switch-panel ' + (isOn ? 'is-on' : 'is-off') + '">' +
     '<div class="pump-switch-copy">' +
-    '<strong>' + (isOn ? 'Bơm nước đang tưới' : 'Bơm nước đang tạm dừng') + '</strong>' +
-    '<span class="tiny">Cập nhật: ' + formatDate(pump?.updated_at) + ' · ' + esc(changedByLabel) + '</span>' +
+    '<strong>' + (isOn ? 'Máy bơm đang BẬT' : 'Máy bơm đang TẮT') + '</strong>' +
+    '<span class="tiny">' +
+    (isAuto
+      ? 'Đang do ESP32-S3 tự động điều phối · chuyển sang Thủ công để bật/tắt trực tiếp.'
+      : 'An toàn: ESP32-S3 tự động ngắt bơm thủ công sau tối đa 5 phút.') +
+    '</span>' +
     '</div>' +
-    '<button type="button" class="' + (isOn ? 'secondary-button pump-stop-btn' : 'primary-button') + ' pump-toggle-btn" ' +
-    'data-pump-toggle="' + (isOn ? 'off' : 'on') + '" ' +
-    (isAuto || busy ? 'disabled' : '') + '>' +
-    (busy ? 'Đang gửi lệnh…' : isOn ? 'Tắt bơm nước' : 'Bật bơm nước') +
+    '<div class="pump-btn-row">' +
+    '<button type="button" class="' + (isOn && !isAuto ? 'primary-button' : 'secondary-button') + ' pump-action-btn" ' +
+    'data-pump-toggle="on" ' + (isAuto || busy || isOn ? 'disabled' : '') + '>' +
+    (busy ? 'Đang gửi…' : 'Bật bơm') +
     '</button>' +
+    '<button type="button" class="secondary-button pump-stop-btn pump-action-btn" ' +
+    'data-pump-toggle="off" ' + (isAuto || busy || !isOn ? 'disabled' : '') + '>' +
+    (busy ? 'Đang gửi…' : 'Tắt bơm') +
+    '</button>' +
+    '</div>' +
     '</div>' +
 
     (isAuto
-      ? '<p class="tiny pump-auto-note">Hệ thống đang ở chế độ <strong>Tự động</strong>: tự bật bơm khi nhiệt độ ≥ ' +
-        fmt(rules.turn_on_temp_above ?? 33, 0) + '°C hoặc độ ẩm ≤ ' + fmt(rules.turn_on_humidity_below ?? 50, 0) +
-        '%, và tự tắt khi độ ẩm ≥ ' + fmt(rules.turn_off_humidity_above ?? 75, 0) +
-        '% để hạn chế nấm bệnh. Chuyển sang <strong>Thủ công</strong> để bật/tắt trực tiếp.</p>'
-      : '<p class="tiny pump-auto-note">Đang ở chế độ <strong>Thủ công</strong>: bạn có toàn quyền bật/tắt bơm nước ngay lập tức.</p>') +
+      ? '<ul class="pump-rules-list tiny">' +
+        '<li><strong>Cứu nguy:</strong> Đất &lt; 15% → tự bơm 3 giây (ưu tiên cao nhất).</li>' +
+        '<li><strong>Tiêu chuẩn:</strong> Đất 15–40% → tưới tới 70% (tạm hoãn nếu &gt; 35°C, &lt; 15°C hoặc ẩm KK &gt; 85%).</li>' +
+        '<li><strong>An toàn:</strong> Chống chạy khô 15s (tăng &lt; 5% → khóa lỗi) &amp; nghỉ ngấm 5s.</li>' +
+        '</ul>'
+      : '') +
 
     feedbackHtml +
     recentLogsHtml +

@@ -37,7 +37,10 @@ echo.
 cd /d "%~dp0api"
 
 echo Dang khoi dong MQTT Worker (ESP32-S3)...
-start "Smart Garden - MQTT Worker" /D "%~dp0api" cmd /k "chcp 65001 >nul && .\venv\Scripts\python.exe -X utf8 -m app.mqtt_client"
+start "Smart Garden - MQTT Worker" /D "%~dp0api" cmd /k "chcp 65001 >nul && set DATABASE_URL= && .\venv\Scripts\python.exe -X utf8 -m app.mqtt_client"
+
+:: Tat MQTT worker ben trong FastAPI de tranh chay trung 2 worker cung luc
+set "ENABLE_MQTT_WORKER=false"
 
 :: Doi 3 giay roi tu dong mo trinh duyet
 start "" /b cmd /c "timeout /t 3 /nobreak >nul && start http://localhost:8000"

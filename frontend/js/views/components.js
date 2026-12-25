@@ -11,6 +11,7 @@ import {
   evaluateMetricStatus,
   fmt,
   formatDate,
+  formatRelativeTime,
   gardenSensorDevices,
   state,
 } from '../models/store.js';
@@ -88,22 +89,74 @@ export function sensorStatusBanner(device, latest) {
   if (!device) {
     return '<div class="banner warning">Chưa có bộ cảm biến nào được liên kết với khu vườn này.</div>';
   }
-  if (!latest) {
-    return '<div class="banner warning">Thiết bị ' + esc(device.device_id) + ' chưa có bản ghi cảm biến.</div>';
-  }
   const area = areaForDevice(device);
   const zonePrefix = area ? area.name + ' · ' : '';
+  if (!latest) {
+    return (
+      '<div class="banner warning">' +
+      pill(device.is_online ? 'Trực tuyến' : 'Chờ dữ liệu', device.is_online ? '' : 'pending') +
+      ' <span>' + esc(zonePrefix + device.device_id) + ' chưa có bản ghi cảm biến từ MQTT.</span>' +
+      '</div>'
+    );
+  }
+  const rel = formatRelativeTime(latest.timestamp);
+  const exact = formatDate(latest.timestamp);
   if (device.is_online) {
     return (
-      '<div class="banner">' +
-      esc(zonePrefix + device.device_id) +
-      ' đang hoạt động · cập nhật ' + formatDate(latest.timestamp) + '.</div>'
+      '<div class="banner sensor-status-banner">' +
+      pill('Đang trực tuyến', '') +
+      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · cập nhật ' +
+      esc(rel) + ' (' + esc(exact) + ') · tự làm mới 5s</span>' +
+      '</div>'
     );
   }
   return (
-    '<div class="banner danger">' +
-    esc(zonePrefix + device.device_id) +
-    ' đang ngoại tuyến theo API. Bản ghi gần nhất: ' + formatDate(latest.timestamp) + '.</div>'
+    '<div class="banner danger sensor-status-banner">' +
+    pill('Ngoại tuyến', 'error') +
+    ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · bản ghi cuối ' +
+    esc(rel) + ' (' + esc(exact) + ')</span>' +
+    '</div>'
+  );
+}
+
+const PUMP_ACTION_LABELS = {
+  WATERING_DONE: 'Hoàn tất phiên tưới',
+  TURN_ON: 'Bật máy bơm',
+  TURN_OFF: 'Tắt máy bơm',
+  MODE_CHANGE: 'Chuyển chế độ',
+};
+
+const PUMP_SOURCE_LABELS = {
+  AUTO_STANDARD: ['Tưới tiêu chuẩn', ''],
+  AUTO_RESCUE: ['Tưới cứu nguy', 'error'],
+  ESP_AUTO: ['ESP32 Tự động', ''],
+  AUTO_RULE: ['Luật tự động', ''],
+  MANUAL: ['Thủ công', 'pending'],
+};
+
+export function renderPumpLogItem(log) {
+  const actionLabel = PUMP_ACTION_LABELS[log.action] || log.action || 'Cập nhật bơm';
+  const [sourceLabel, sourceVariant] = PUMP_SOURCE_LABELS[log.trigger_source] || [
+    log.trigger_source || 'Hệ thống',
+    '',
+  ];
+  const ackOk = log.ack_status === 'ACK';
+  const isDone = log.action === 'WATERING_DONE';
+
+  return (
+    '<div class="pump-log-item' + (isDone ? ' is-session' : '') + '">' +
+    '<div class="pump-log-head">' +
+    '<strong>' + esc(actionLabel) + '</strong>' +
+    '<span>' + esc(formatDate(log.created_at)) + '</span>' +
+    '</div>' +
+    '<div class="pump-log-badges">' +
+    '<span class="pump-source-tag ' + esc(sourceVariant) + '">' + esc(sourceLabel) + '</span>' +
+    '<span class="pump-ack-tag ' + (ackOk ? 'is-ack' : 'is-pending') + '">' +
+    (ackOk ? 'Đã đồng bộ' : 'Chờ MQTT') +
+    '</span>' +
+    '</div>' +
+    '<p class="tiny">' + esc(log.reason || 'Đã ghi nhận trạng thái từ thiết bị.') + '</p>' +
+    '</div>'
   );
 }
 

@@ -1,49 +1,33 @@
-
 #include <Arduino.h>
 #include "esp_camera.h"
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
-#include <DHT.h>
-#include <time.h>
 
 // ========================================================================================================
-// 1. CẤU HÌNH MẠNG & ĐỊNH DANH THIẾT BỊ
+// 1. CẤU HÌNH MẠNG & ĐỊNH DANH THIẾT BỊ (ESP32-S3 CHỈ DÙNG CHO CAMERA)
 // ========================================================================================================
 const char* WIFI_SSID        = "ESP32";
 const char* WIFI_PASSWORD    = "12345678";
 
-const char* SERVER_IP        = "192.168.137.1";
+const char* SERVER_IP        = "10.116.9.138";
 const int   SERVER_PORT      = 8000;
 
 const char* GREENHOUSE_ID    = "garden-outdoor-01";
-const char* SENSOR_DEVICE_ID = "NODEMCU-CHILI-01";
 const char* CAMERA_DEVICE_ID = "ESP32CAM-CHILI-01";
 const char* DEVICE_TOKEN     = "UP/maSoJ2+8pkBbYUiXqs5h/7cSqw5WvK2yaSaFw8jh6EMvMZuNrGfu5s+hyt8qG";
 
-// MQTT Broker & Topics
+// MQTT Broker & Topic lệnh Camera
 const char* MQTT_BROKER      = "test.mosquitto.org";
 const int   MQTT_PORT        = 1883;
-const char* TOPIC_SENSORS    = "smart_greenhouse/24T_Nhat1/sensors";
 const char* TOPIC_CAMERA_CMD = "smart_garden/garden-outdoor-01/camera/cmd";
-const char* TOPIC_PUMP_CMD   = "smart_garden/garden-outdoor-01/control";
 
-const unsigned long SEND_INTERVAL_MS   = 15000; // Gửi cảm biến mỗi 15 giây
 const unsigned long STREAM_INTERVAL_MS = 100;   // ~10 FPS cho Live Stream mượt mà
 
 // ========================================================================================================
-// 2. SƠ ĐỒ CHÂN PHẦN CỨNG (ESP32-S3 N16R8)
+// 2. SƠ ĐỒ CHÂN CAMERA (ESP32-S3 N16R8)
 // ========================================================================================================
-#define PIN_DHT              21     // Có thể đổi sang 14, 21, 47 hoặc 48 (tránh GPIO 4 của Camera)
-#define DHT_TYPE             DHT22  // Đổi thành DHT11 nếu dùng cảm biến màu xanh dương
-#define PIN_SOIL             1      // Cảm biến độ ẩm đất (ADC1_CH0)
-#define PIN_LDR              2      // Cảm biến ánh sáng LDR (ADC1_CH1)
-
-const int SOIL_DRY_ADC       = 4095;
-const int SOIL_WET_ADC       = 1300;
-
-// Chân Camera ESP32-S3 N16R8 (chiếm GPIO 4-13 và 15-18)
 #define PWDN_GPIO_NUM        -1
 #define RESET_GPIO_NUM       -1
 #define XCLK_GPIO_NUM        15
@@ -61,50 +45,22 @@ const int SOIL_WET_ADC       = 1300;
 #define HREF_GPIO_NUM        7
 #define PCLK_GPIO_NUM        13
 
-#define FLASH_LED_PIN        -1     // Tắt Flash LED để nhường GPIO 2 cho cảm biến ánh sáng
+#define FLASH_LED_PIN        -1
 
 // ========================================================================================================
 // 3. BIẾN TOÀN CỤC
 // ========================================================================================================
-DHT dht(PIN_DHT, DHT_TYPE);
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
 WiFiServer streamServer(81);
 WiFiClient activeStreamClient;      // Giữ kết nối MJPEG không chặn (non-blocking)
 
-unsigned long lastSendTime   = 0;
 unsigned long lastFrameTime  = 0;
 bool cameraReady = false;
-bool ntpSynced   = false;
 
 // ========================================================================================================
-// 4. ĐỒNG BỘ THỜI GIAN THỰC NTP (ISO 8601 UTC)
-// ========================================================================================================
-void syncTimeNTP() {
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
-  Serial.print(F("[NTP] Dang dong bo thoi gian UTC"));
-  struct tm timeinfo;
-  for (int i = 0; i < 15; i++) {
-    if (getLocalTime(&timeinfo, 500)) {
-      ntpSynced = true;
-      Serial.println(F(" -> THANH CONG!"));
-      return;
-    }
-    Serial.print(F("."));
-  }
-  Serial.println(F(" -> Chua dong bo duoc, se thu lai sau."));
-}
-
-bool getIsoTimestamp(char* outBuf, size_t bufSize) {
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo, 200)) return false;
-  strftime(outBuf, bufSize, "%Y-%m-%dT%H:%M:%SZ", &timeinfo);
-  return true;
-}
-
-// ========================================================================================================
-// 5. KHỞI TẠO CAMERA
+// 4. KHỞI TẠO CAMERA
 // ========================================================================================================
 bool initCamera() {
   camera_config_t config;
@@ -130,7 +86,7 @@ bool initCamera() {
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
-    config.frame_size   = FRAMESIZE_SVGA;    
+    config.frame_size   = FRAMESIZE_SVGA;
     config.jpeg_quality = 10;
     config.fb_count     = 2;
     config.grab_mode    = CAMERA_GRAB_LATEST;
@@ -150,7 +106,7 @@ bool initCamera() {
 }
 
 // ========================================================================================================
-// 6. KẾT NỐI WI-FI
+// 5. KẾT NỐI WI-FI
 // ========================================================================================================
 void setupWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
@@ -177,19 +133,17 @@ void setupWiFi() {
     Serial.print(F("[LIVE STREAM] Dan dia chi nay vao Web: http://"));
     Serial.print(WiFi.localIP());
     Serial.println(F(":81/stream"));
-    if (!ntpSynced) syncTimeNTP();
   } else {
     Serial.println(F("\n[WiFi] Khong ket noi duoc Wi-Fi, se thu lai sau..."));
   }
 }
 
 // ========================================================================================================
-// 7. LIVE STREAM MJPEG KHÔNG CHẶN (NON-BLOCKING) TRÊN CỔNG 81
+// 6. LIVE STREAM MJPEG KHÔNG CHẶN (NON-BLOCKING) TRÊN CỔNG 81
 // ========================================================================================================
 void handleLiveStream() {
   if (!cameraReady) return;
 
-  // Chấp nhận trình duyệt mới kết nối vào cổng 81
   WiFiClient incoming = streamServer.available();
   if (incoming) {
     if (activeStreamClient && activeStreamClient.connected()) {
@@ -198,7 +152,6 @@ void handleLiveStream() {
     activeStreamClient = incoming;
     activeStreamClient.setTimeout(1);
 
-    // Đọc bỏ HTTP request header từ trình duyệt
     unsigned long t0 = millis();
     while (activeStreamClient.connected() && millis() - t0 < 200) {
       if (activeStreamClient.available()) {
@@ -207,7 +160,6 @@ void handleLiveStream() {
       }
     }
 
-    // Trả header chuẩn MJPEG Stream (multipart/x-mixed-replace)
     activeStreamClient.print(
       "HTTP/1.1 200 OK\r\n"
       "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
@@ -218,7 +170,6 @@ void handleLiveStream() {
     Serial.println(F("[STREAM] Trinh duyet da ket noi xem video truc tiep!"));
   }
 
-  // Gửi đều đặn từng khung hình (~10 FPS) mà không chặn loop()
   if (activeStreamClient && activeStreamClient.connected()) {
     unsigned long now = millis();
     if (now - lastFrameTime >= STREAM_INTERVAL_MS) {
@@ -244,7 +195,7 @@ void handleLiveStream() {
 }
 
 // ========================================================================================================
-// 8. CHỤP ẢNH & GỬI HTTP POST LÊN FASTAPI (/api/camera/diagnose)
+// 7. CHỤP ẢNH & GỬI HTTP POST LÊN FASTAPI (/api/camera/diagnose)
 // ========================================================================================================
 bool captureAndUploadImage() {
   if (!cameraReady) {
@@ -284,7 +235,7 @@ bool captureAndUploadImage() {
 
   uploadClient.print(String("POST /api/camera/diagnose HTTP/1.1\r\n") +
                      "Host: " + SERVER_IP + ":" + SERVER_PORT + "\r\n" +
-                     "User-Agent: ESP32-S3-AllInOne\r\n" +
+                     "User-Agent: ESP32-S3-CameraOnly\r\n" +
                      "X-Device-Token: " + DEVICE_TOKEN + "\r\n" +
                      "Content-Type: multipart/form-data; boundary=" + boundary + "\r\n" +
                      "Content-Length: " + totalLen + "\r\n" +
@@ -312,57 +263,7 @@ bool captureAndUploadImage() {
 }
 
 // ========================================================================================================
-// 9. ĐỌC CẢM BIẾN (DHT22 + ĐỘ ẨM ĐẤT + ÁNH SÁNG) & GỬI MQTT
-// ========================================================================================================
-void readAndSendSensorData() {
-  float humidity = dht.readHumidity();
-  float temperature = dht.readTemperature();
-
-  if (isnan(humidity) || isnan(temperature)) {
-    Serial.printf("[CANH BAO] Khong doc duoc DHT22 tren GPIO %d! Kiem tra day cam.\n", PIN_DHT);
-    return;
-  }
-
-  int rawSoil = analogRead(PIN_SOIL);
-  float soilMoisture = ((float)(SOIL_DRY_ADC - rawSoil) * 100.0f) / (float)(SOIL_DRY_ADC - SOIL_WET_ADC);
-  soilMoisture = constrain(soilMoisture, 0.0f, 100.0f);
-
-  int rawLdr = analogRead(PIN_LDR);
-  float lightLux = (float)rawLdr * (60000.0f / 4095.0f);
-
-  char isoTs[32];
-  if (!getIsoTimestamp(isoTs, sizeof(isoTs))) {
-    syncTimeNTP();
-    if (!getIsoTimestamp(isoTs, sizeof(isoTs))) {
-      Serial.println(F("[NTP] Chua co thoi gian UTC nen tam bo qua goi tin nay."));
-      return;
-    }
-  }
-
-  Serial.printf("[CAM BIEN] T: %.1f C | H: %.1f %% | Dat: %.1f %% (ADC=%d) | Sang: %d Lux (ADC=%d)\n",
-                temperature, humidity, soilMoisture, rawSoil, (int)lightLux, rawLdr);
-
-  StaticJsonDocument<384> doc;
-  doc["device_token"]  = DEVICE_TOKEN;
-  doc["device_id"]     = SENSOR_DEVICE_ID;
-  doc["timestamp"]     = isoTs;
-  doc["temperature"]   = serialized(String(temperature, 1));
-  doc["humidity"]      = serialized(String(humidity, 1));
-  doc["soil_moisture"] = serialized(String(soilMoisture, 1));
-  doc["light_level"]   = (int)lightLux;
-
-  char jsonBuffer[384];
-  serializeJson(doc, jsonBuffer);
-
-  if (mqttClient.publish(TOPIC_SENSORS, jsonBuffer)) {
-    Serial.println(F("[MQTT] Da gui du lieu cam bien thanh cong!"));
-  } else {
-    Serial.println(F("[MQTT] Loi gui du lieu cam bien!"));
-  }
-}
-
-// ========================================================================================================
-// 10. XỬ LÝ LỆNH NHẬN TỪ MQTT
+// 8. XỬ LÝ LỆNH CAMERA NHẬN TỪ MQTT
 // ========================================================================================================
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   char message[320];
@@ -381,24 +282,16 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
         captureAndUploadImage();
       }
     }
-    return;
-  }
-
-  if (strcmp(topic, TOPIC_PUMP_CMD) == 0) {
-    bool isOn = doc["is_on"] | false;
-    const char* mode = doc["control_mode"] | "UNKNOWN";
-    Serial.printf("[BOM NUOC - MO PHONG] mode=%s, trang thai=%s\n", mode, isOn ? "BAT" : "TAT");
   }
 }
 
 void reconnectMQTT() {
   while (!mqttClient.connected()) {
     Serial.print(F("[MQTT] Dang ket noi toi Broker... "));
-    String clientId = "ESP32S3-AllInOne-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+    String clientId = "ESP32S3-Cam-" + String((uint32_t)ESP.getEfuseMac(), HEX);
     if (mqttClient.connect(clientId.c_str())) {
       Serial.println(F("THANH CONG!"));
       mqttClient.subscribe(TOPIC_CAMERA_CMD);
-      mqttClient.subscribe(TOPIC_PUMP_CMD);
     } else {
       Serial.printf("That bai (rc=%d) -> Thu lai sau 3s...\n", mqttClient.state());
       delay(3000);
@@ -408,19 +301,15 @@ void reconnectMQTT() {
 }
 
 // ========================================================================================================
-// 11. SETUP & LOOP
+// 9. SETUP & LOOP
 // ========================================================================================================
 void setup() {
   Serial.begin(115200);
   delay(1000);
 
   Serial.println(F("\n=========================================================="));
-  Serial.println(F("   ESP32-S3 ALL-IN-ONE: LIVE STREAM + AI + CAM BIEN"));
+  Serial.println(F("        ESP32-S3 CAMERA ONLY: MQTT + AI DIAGNOSE"));
   Serial.println(F("=========================================================="));
-
-  analogReadResolution(12);
-  analogSetAttenuation(ADC_11db);
-  dht.begin();
 
   cameraReady = initCamera();
 
@@ -434,12 +323,4 @@ void loop() {
   if (WiFi.status() != WL_CONNECTED) setupWiFi();
   if (!mqttClient.connected()) reconnectMQTT();
   mqttClient.loop();
-
-
-  // Gửi cảm biến định kỳ mỗi 15 giây
-  unsigned long now = millis();
-  if (now - lastSendTime >= SEND_INTERVAL_MS || lastSendTime == 0) {
-    lastSendTime = now;
-    readAndSendSensorData();
-  }
 }

@@ -1,4 +1,4 @@
-﻿"""MQTT telemetry ingestion service for NodeMCU v2.0.0 (DHT22 + LDR Light)."""
+"""MQTT telemetry ingestion service for ESP32 Sensor + Pump nodes (DHT22, Soil, LDR, Pump)."""
 
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -10,9 +10,16 @@ import uuid
 from sqlalchemy.orm import Session
 
 from ..core.database import SessionLocal
-from ..models import Device, Greenhouse, GreenhouseArea, Notification, SensorLog
+from ..models import (
+    ActuatorLog,
+    Device,
+    Greenhouse,
+    GreenhouseArea,
+    Notification,
+    SensorLog,
+)
 from .access_service import resolve_effective_thresholds
-from .actuator_service import evaluate_auto_actuators
+from .actuator_service import ensure_default_actuators, evaluate_auto_actuators
 from .mqtt_publisher import camera_cmd_topic, create_mqtt_client, publish_mqtt_json
 
 
@@ -21,10 +28,54 @@ logger = logging.getLogger(__name__)
 MQTT_BROKER = os.getenv("MQTT_BROKER", "test.mosquitto.org")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_TOPIC = os.getenv("MQTT_TOPIC", "smart_greenhouse/24T_Nhat1/sensors")
+MQTT_PUMP_STATUS_TOPIC = os.getenv("MQTT_PUMP_STATUS_TOPIC", "smart_garden/+/status")
+MQTT_PUMP_HISTORY_TOPIC = os.getenv("MQTT_PUMP_HISTORY_TOPIC", "smart_garden/+/history")
 DEVICE_INGEST_TOKEN = os.getenv("DEVICE_INGEST_TOKEN", "")
 MQTT_USERNAME = os.getenv("MQTT_USERNAME")
 MQTT_PASSWORD = os.getenv("MQTT_PASSWORD")
 MQTT_TLS = os.getenv("MQTT_TLS", "false").lower() == "true"
+
+
+def _verify_device_token(data: dict) -> None:
+    ingest_token = os.getenv("DEVICE_INGEST_TOKEN", DEVICE_INGEST_TOKEN)
+    if not ingest_token:
+        raise PermissionError("DEVICE_INGEST_TOKEN chưa được cấu hình")
+    supplied_token = data.pop("device_token", "")
+    if not isinstance(supplied_token, str) or not hmac.compare_digest(supplied_token, ingest_token):
+        raise PermissionError("Thiết bị không được xác thực")
+
+
+def _extract_greenhouse_from_topic(topic: str | None) -> str | None:
+    if not topic:
+        return None
+    parts = [p for p in topic.split("/") if p]
+    # Expected format: smart_garden/<greenhouse_id>/status or /history
+    if len(parts) >= 3 and parts[0] == "smart_garden":
+        return parts[1]
+    return None
+
+
+def _resolve_device_and_greenhouse(
+    db: Session,
+    device_id: str | None,
+    topic: str | None = None,
+) -> tuple[Device | None, Greenhouse | None]:
+    device = None
+    if isinstance(device_id, str) and device_id.strip():
+        device = (
+            db.query(Device)
+            .filter(Device.device_id == device_id.strip(), Device.deleted_at.is_(None))
+            .first()
+        )
+    greenhouse_id = (device.greenhouse_id if device else None) or _extract_greenhouse_from_topic(topic)
+    greenhouse = (
+        db.query(Greenhouse)
+        .filter(Greenhouse.greenhouse_id == greenhouse_id)
+        .first()
+        if greenhouse_id
+        else None
+    )
+    return device, greenhouse
 
 
 def _number(payload: dict, canonical: str, aliases: tuple[str, ...], minimum: float, maximum: float, required: bool = True) -> float | None:
@@ -50,6 +101,21 @@ def _parse_timestamp(value) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _parse_epoch_or_now(value) -> datetime:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ts = float(value)
+        if ts > 1e12:  # milliseconds
+            ts /= 1000.0
+        if ts >= 1700000000:
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+    elif isinstance(value, str) and value.strip():
+        try:
+            return _parse_timestamp(value.strip())
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc)
+
+
 def _check_abnormal_environment(
     db: Session,
     device: Device,
@@ -66,7 +132,6 @@ def _check_abnormal_environment(
     fungal_light = float(thresholds["fungal_light_threshold"])
     duration_min = int(thresholds["fungal_duration_minutes"])
 
-    # Inspect recent sensor window to detect sustained high humidity (>85%)
     window_start = sensor_log.timestamp - timedelta(minutes=duration_min)
     recent_logs = (
         db.query(SensorLog)
@@ -116,7 +181,6 @@ def _check_abnormal_environment(
     if not reasons:
         return {"alert_created": False, "camera_triggered": False, "reasons": []}
 
-    # Deduplicate ENV_ALERT notifications per device within 30 minutes
     cooldown_since = datetime.now(timezone.utc) - timedelta(minutes=30)
     recent_alert = (
         db.query(Notification)
@@ -170,18 +234,13 @@ def _check_abnormal_environment(
 
 
 def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True) -> dict:
-    """Validate and persist one NodeMCU v2.0.0 MQTT payload, evaluate AUTO actuators & ENV alerts."""
+    """Validate and persist one sensor MQTT payload, evaluate AUTO actuators & ENV alerts."""
     if not isinstance(payload, dict):
         raise ValueError("Payload phải là JSON object")
 
     data = dict(payload)
     if verify_token:
-        ingest_token = os.getenv("DEVICE_INGEST_TOKEN", DEVICE_INGEST_TOKEN)
-        if not ingest_token:
-            raise PermissionError("DEVICE_INGEST_TOKEN chưa được cấu hình")
-        supplied_token = data.pop("device_token", "")
-        if not isinstance(supplied_token, str) or not hmac.compare_digest(supplied_token, ingest_token):
-            raise PermissionError("Thiết bị không được xác thực")
+        _verify_device_token(data)
 
     device_id = data.get("device_id")
     if not isinstance(device_id, str) or not device_id.strip():
@@ -265,23 +324,189 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
     }
 
 
+def process_pump_status_payload(
+    payload: dict,
+    db: Session,
+    topic: str | None = None,
+    verify_token: bool = True,
+) -> dict:
+    """Sync real-time pump status from ESP32 into ActuatorState and create alerts if needed."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload phải là JSON object")
+
+    data = dict(payload)
+    if verify_token:
+        _verify_device_token(data)
+
+    device, greenhouse = _resolve_device_and_greenhouse(db, data.get("device_id"), topic)
+    if greenhouse is None:
+        raise ValueError("Không xác định được khu vườn từ device_id hoặc topic status")
+
+    actuators = ensure_default_actuators(db, greenhouse.greenhouse_id)
+    target = actuators[0]
+
+    now = datetime.now(timezone.utc)
+    pump_on = bool(data.get("pumpOn", data.get("is_on", target.is_on)))
+    esp_state = str(data.get("state") or "").strip().upper()
+    message = str(data.get("message") or "").strip()
+    reason_code = str(data.get("reasonCode") or "NORMAL").strip().upper()
+    is_alert = bool(data.get("alert", False))
+    locked_error = bool(data.get("lockedError", False))
+
+    prev_on = bool(target.is_on)
+    target.is_on = pump_on
+    if esp_state == "MANUAL":
+        target.control_mode = "MANUAL"
+    elif esp_state in {"IDLE", "WATERING_STANDARD", "WATERING_RESCUE", "COOLDOWN", "LOCKED_ERROR"}:
+        target.control_mode = "AUTO"
+    if device is not None:
+        if not target.device_id:
+            target.device_id = device.device_id
+        device.is_online = True
+        device.last_updated = now
+    target.last_changed_by = "ESP_DEVICE"
+    target.updated_at = now
+
+    # Ghi log khi ESP tự đổi trạng thái bơm (bật/tắt)
+    if prev_on != pump_on:
+        db.add(
+            ActuatorLog(
+                log_id=str(uuid.uuid4()),
+                actuator_id=target.actuator_id,
+                user_id=None,
+                action="TURN_ON" if pump_on else "TURN_OFF",
+                trigger_source=("MANUAL" if target.control_mode == "MANUAL" else "ESP_AUTO"),
+                reason=message or f"ESP cập nhật trạng thái bơm: {esp_state or ('ON' if pump_on else 'OFF')}",
+                ack_status="ACK",
+                created_at=now,
+            )
+        )
+
+    # Tạo thông báo cảnh báo nếu ESP báo lỗi chạy khô / tưới cứu nguy / timeout
+    alert_created = False
+    if is_alert or locked_error:
+        cooldown_since = now - timedelta(minutes=15)
+        recent_alert = (
+            db.query(Notification)
+            .filter(
+                Notification.greenhouse_id == greenhouse.greenhouse_id,
+                Notification.category == "PUMP_ALERT",
+                Notification.created_at >= cooldown_since,
+            )
+            .first()
+        )
+        if recent_alert is None:
+            db.add(
+                Notification(
+                    notification_id=str(uuid.uuid4()),
+                    user_id=greenhouse.user_id,
+                    greenhouse_id=greenhouse.greenhouse_id,
+                    area_id=device.area_id if device else None,
+                    device_id=device.device_id if device else None,
+                    category="PUMP_ALERT",
+                    severity="CRITICAL" if locked_error else "WARNING",
+                    title=f"Cảnh báo máy bơm ({reason_code})",
+                    message=message or f"Máy bơm phát cảnh báo: {reason_code}",
+                    status="UNREAD",
+                    created_at=now,
+                )
+            )
+            alert_created = True
+
+    db.commit()
+    return {
+        "status": "updated",
+        "greenhouse_id": greenhouse.greenhouse_id,
+        "pump_on": pump_on,
+        "state": esp_state,
+        "alert_created": alert_created,
+    }
+
+
+def process_pump_history_payload(
+    payload: dict,
+    db: Session,
+    topic: str | None = None,
+    verify_token: bool = True,
+) -> dict:
+    """Persist completed pump watering session from ESP32 into ActuatorLog."""
+    if not isinstance(payload, dict):
+        raise ValueError("Payload phải là JSON object")
+
+    data = dict(payload)
+    if verify_token:
+        _verify_device_token(data)
+
+    device, greenhouse = _resolve_device_and_greenhouse(db, data.get("device_id"), topic)
+    if greenhouse is None:
+        raise ValueError("Không xác định được khu vườn từ device_id hoặc topic history")
+
+    actuators = ensure_default_actuators(db, greenhouse.greenhouse_id)
+    target = actuators[0]
+
+    session_type = str(data.get("type") or "AUTO_STANDARD").strip().upper()[:20]
+    duration_sec = int(data.get("durationSec") or 0)
+    soil_before = data.get("soilBefore")
+    soil_after = data.get("soilAfter")
+    created_at = _parse_epoch_or_now(data.get("timestamp"))
+
+    soil_note = ""
+    if soil_before is not None and soil_after is not None:
+        soil_note = f", độ ẩm đất {float(soil_before):.1f}% → {float(soil_after):.1f}%"
+
+    reason = f"Hoàn tất phiên bơm ({session_type}): {duration_sec}s{soil_note}"
+
+    log = ActuatorLog(
+        log_id=str(uuid.uuid4()),
+        actuator_id=target.actuator_id,
+        user_id=None,
+        action="WATERING_DONE",
+        trigger_source=session_type,
+        reason=reason,
+        ack_status="ACK",
+        created_at=created_at,
+    )
+    db.add(log)
+    if device is not None:
+        device.is_online = True
+        device.last_updated = datetime.now(timezone.utc)
+    db.commit()
+
+    return {
+        "status": "saved",
+        "log_id": log.log_id,
+        "greenhouse_id": greenhouse.greenhouse_id,
+        "duration_sec": duration_sec,
+    }
+
+
 def on_connect(client, userdata, flags, rc):
     print(f"Đã kết nối MQTT Broker với mã: {rc}")
     client.subscribe(MQTT_TOPIC)
+    client.subscribe(MQTT_PUMP_STATUS_TOPIC)
+    client.subscribe(MQTT_PUMP_HISTORY_TOPIC)
 
 
 def on_message(client, userdata, msg):
     db = SessionLocal()
     try:
         payload = json.loads(msg.payload.decode("utf-8"))
-        result = process_sensor_payload(payload, db, verify_token=True)
-        print(f"Xử lý bản tin MQTT ({payload.get('device_id')}): {result['status']}")
+        topic = msg.topic or ""
+        if topic.endswith("/status"):
+            result = process_pump_status_payload(payload, db, topic=topic, verify_token=True)
+            print(f"Xử lý MQTT status ({payload.get('device_id')}): {result['status']} | pump={result['pump_on']}")
+        elif topic.endswith("/history"):
+            result = process_pump_history_payload(payload, db, topic=topic, verify_token=True)
+            print(f"Xử lý MQTT history ({payload.get('device_id')}): {result['status']} | {result['duration_sec']}s")
+        else:
+            result = process_sensor_payload(payload, db, verify_token=True)
+            print(f"Xử lý bản tin MQTT ({payload.get('device_id')}): {result['status']}")
     except (ValueError, PermissionError, json.JSONDecodeError) as err:
         db.rollback()
-        print(f"Từ chối bản tin MQTT: {err}")
+        print(f"Từ chối bản tin MQTT ({msg.topic}): {err}")
     except Exception as err:
         db.rollback()
-        print(f"Lỗi xử lý bản tin MQTT ({type(err).__name__})")
+        print(f"Lỗi xử lý bản tin MQTT ({msg.topic}): {type(err).__name__}")
     finally:
         db.close()
 
