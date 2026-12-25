@@ -152,7 +152,7 @@ Qua khảo sát các giải pháp trong nước và quốc tế đang được t
 ### Đối tượng và phạm vi nghiên cứu
 
 - **Đối tượng cây trồng:** Cây ớt và cây xà lách trồng ngoài trời trong khu vườn chia luống/khu vực canh tác (`greenhouse_areas`).
-- **Thông số đo lường thực tế:** Nhiệt độ không khí (°C), độ ẩm không khí (%RH), độ ẩm đất (%), cường độ ánh sáng (tùy chọn khi gắn cảm biến đã hiệu chuẩn), ảnh tán lá JPEG/PNG và dự báo thời tiết công khai theo tọa độ từ Open-Meteo [12]. **Phạm vi loại trừ có chủ đích:** Dự án đã loại bỏ hoàn toàn các cảm biến và tính năng phân bón pH, N, P, K (endpoint cũ trả mã `HTTP 410 Gone`) vì không có cảm biến đất hóa học thực tế để kiểm chứng.
+- **Thông số đo lường thực tế:** Nhiệt độ không khí (°C), độ ẩm không khí (%RH), độ ẩm đất (%), cường độ ánh sáng (tùy chọn khi gắn cảm biến đã hiệu chuẩn), ảnh tán lá JPEG/PNG và dự báo thời tiết công khai theo tọa độ từ Open-Meteo [12]. Hệ thống tập trung hoàn toàn vào các thông số vật lý đo được bằng phần cứng thực tế và hình ảnh tán lá.
 - **Môi trường vận hành:** Hỗ trợ đồng thời hai chế độ — chạy cục bộ LAN (`CHAY_WEB.bat` cổng 8000 hoặc chế độ dev với `server.mjs`) và chạy Cloud HTTPS 24/7 trên Render Singapore kết hợp Neon Serverless PostgreSQL.
 
 ### Ý nghĩa khoa học và thực tiễn
@@ -421,7 +421,7 @@ Sau bước làm sạch, bộ dữ liệu còn lại **957 ảnh hoàn toàn đ�
 Để đánh giá khách quan khả năng ứng dụng học máy vào dự báo độ ẩm đất và quyết định tưới, nhóm thực hiện thực nghiệm trên ba nguồn dữ liệu độc lập:
 1. **Dữ liệu mô phỏng dự án (1.200 dòng):** Chia theo trình tự thời gian 840 train / 180 validation / 180 test (loại chồng nhãn ở ranh giới), đầu vào gồm loại cây, giai đoạn, giá thể, diện tích, độ ẩm đất hiện tại, nhiệt độ, độ ẩm không khí, ánh sáng lux và lượng nước dự kiến để dự báo độ ẩm đất sau 30 phút.
 2. **Dữ liệu xà lách đo thực tế Mendeley v2 [11] (DOI `10.17632/294zk6k5wf.2`):** 145 dòng đo thực trên 2 cây xà lách trong 6 ngày (một cây có tưới, một cây ngừng tưới); sau khi tạo biến trễ (lag) và chia theo mốc thời gian chung thu được 198 train / 40 validation / 44 test để dự báo độ ẩm sau 1 giờ.
-3. **Dữ liệu đối chứng phụ SIO mô phỏng công khai (2.000 dòng, 8 loại cây):** Chia phân tầng 1.400 / 300 / 300 (đã loại bỏ cột pH khỏi đầu vào) để đối chiếu bài toán phân loại quyết định tưới và hồi quy lượng nước tưới (mm).
+3. **Dữ liệu đối chứng phụ SIO mô phỏng công khai (2.000 dòng, 8 loại cây):** Chia phân tầng 1.400 / 300 / 300 (chỉ giữ các đặc trưng khí hậu và độ ẩm đất tương ứng cảm biến vật lý) để đối chiếu bài toán phân loại quyết định tưới và hồi quy lượng nước tưới (mm).
 
 ## 3.2. Công cụ, framework và điều kiện tiến hành thực nghiệm
 
@@ -515,7 +515,7 @@ Toàn bộ các phân hệ phần mềm được kiểm thử hồi quy tự đ�
 
 | Hạng mục kiểm thử | Công cụ / Kịch bản | Số ca kiểm thử | Kết quả | Nội dung trọng tâm đã xác minh |
 | :--- | :--- | :---: | :---: | :--- |
-| Backend API & Nghiệp vụ (`api/tests/`) | Python `unittest` + SQLite cô lập + MQTT mock | **54** | **54/54 PASS** (2,88s) | Xác thực JWT, đăng ký/đăng nhập, lọc dữ liệu cảm biến sai/lệch giờ, chống phát lại lệnh bơm, ACK 2 pha, timeout dừng bơm, cooldown, ngân sách 24h, xử lý `no_leaf` không sinh cảnh báo bệnh giả, mã `410 Gone` cho API phân bón cũ. |
+| Backend API & Nghiệp vụ (`api/tests/`) | Python `unittest` + SQLite cô lập + MQTT mock | **54** | **54/54 PASS** (2,88s) | Xác thực JWT, đăng ký/đăng nhập, lọc dữ liệu cảm biến sai/lệch giờ, chống phát lại lệnh bơm, ACK 2 pha, timeout dừng bơm, cooldown, ngân sách 24h và xử lý `no_leaf` không sinh cảnh báo bệnh giả. |
 | Web Dashboard Frontend (`frontend/tests/`) | Node.js test runner + kiểm tra cú pháp ES Modules | **18** | **18/18 PASS** | Render giao diện 3 kích thước (1440px, 768px, 390px không tràn ngang), luồng camera, cập nhật trạng thái bơm theo ACK, không hiển thị giả đang tưới khi chưa có ACK. |
 | Ứng dụng Mobile Android (`mobile/tests/`) | Node/TSX unit tests + `expo lint` + `tsc --noEmit` | **11** | **11/11 PASS** | Kiểm tra `summarizeReadings`, `cameraImageUri`, `cameraStatusLabel`, `severityLabel`, `uploadForm` multipart, kiểm tra kiểu TypeScript nghiêm ngặt. |
 | Kiểm chứng Cloud Render Singapore | Truy vấn HTTPS trực tiếp (`/health`, `/`, `/api/ai/disease/predict`) | 4 kịch bản | **PASS 100%** | Xác nhận database Neon `ok`, MQTT Worker `connected: true`, Web `HTTP 200`, suy luận TFLite 6 lớp trực tiếp đúng `healthy` (98,54%) và `no_leaf` (98,58%). |
@@ -703,7 +703,7 @@ adb install -r .\artifacts\PBL4-SmartGarden-demo.apk
 | Camera AI | `POST /api/camera/capture-trigger` | JWT | Phát lệnh MQTT chụp ảnh từ xa tới ESP32-CAM và trả về `capture_id` để theo dõi. |
 | Camera AI | `GET /api/camera/logs[/{log_id}]`, `PATCH /api/camera/logs/{log_id}/status` | JWT | Xem lịch sử ảnh chẩn đoán và cập nhật trạng thái duyệt (`REVIEWED`/`RESOLVED`). |
 | Camera AI | `GET /api/camera/logs/{log_id}/image` | JWT | Phục vụ tệp ảnh đã chụp có kiểm soát quyền sở hữu theo Bearer token. |
-| AI trực tiếp | `POST /api/ai/disease/predict` | Công khai | Phân loại nhanh 1 ảnh JPEG/PNG qua mô hình 6 lớp không lưu vào CSDL (`POST /api/ai/fertilizer/predict` trả `410 Gone`). |
+| AI trực tiếp | `POST /api/ai/disease/predict` | Công khai | Phân loại nhanh 1 ảnh JPEG/PNG qua mô hình 6 lớp không lưu vào CSDL. |
 | Cảnh báo | `GET /api/recommendations`, `PUT /api/recommendations/{id}/apply` | JWT | Xem danh sách khuyến nghị chăm sóc/phòng bệnh và đánh dấu đã áp dụng. |
 | Cảnh báo | `GET /api/notifications`, `PATCH /api/notifications/{id}/read` | JWT | Xem thông báo cảnh báo theo mức độ và đánh dấu đã đọc. |
 
