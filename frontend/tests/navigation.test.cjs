@@ -35,7 +35,7 @@ function setup(initial = '/') {
     user: { user_id: 'test-user', full_name: 'Người dùng Test' },
     page: 'home',
     greenhouses: [{ greenhouse_id: 'garden-outdoor-01', name: 'Khu vườn ngoài trời' }],
-    areas: { 'garden-outdoor-01': [{ area_id: 'area-chili-01', name: 'Luống ớt' }] },
+    areas: { 'garden-outdoor-01': [{ area_id: 'area-lettuce-01', name: 'Luống xà lách' }] },
     devices: [{ greenhouse_id: 'garden-outdoor-01', device_id: 'NODEMCU-01' }],
     greenhouseId: 'garden-outdoor-01',
     deviceId: '',

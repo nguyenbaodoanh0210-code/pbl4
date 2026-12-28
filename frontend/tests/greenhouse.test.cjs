@@ -47,8 +47,8 @@ test('garden name and area_id sanitation', () => {
     return { name, greenhouse_id: id, area_sqm };
   }
 
-  const clean = sanitizeGarden({ name: '  Vườn ớt ngoài trời  ', greenhouse_id: '  GARDEN-01  ', area_sqm: ' 45.5 ' });
-  assert.equal(clean.name, 'Vườn ớt ngoài trời');
+  const clean = sanitizeGarden({ name: '  Vườn xà lách ngoài trời  ', greenhouse_id: '  GARDEN-01  ', area_sqm: ' 45.5 ' });
+  assert.equal(clean.name, 'Vườn xà lách ngoài trời');
   assert.equal(clean.greenhouse_id, 'GARDEN-01');
   assert.equal(clean.area_sqm, 45.5);
 

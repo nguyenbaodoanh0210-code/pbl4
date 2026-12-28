@@ -67,3 +67,4 @@ class ActuatorUpdateInput(BaseModel):
     device_id: Optional[str] = Field(default=None, min_length=1, max_length=50)
     reason: Optional[str] = Field(default=None, max_length=300)
     area_id: Optional[str] = Field(default=None, max_length=50)
+    reset_error: Optional[bool] = None

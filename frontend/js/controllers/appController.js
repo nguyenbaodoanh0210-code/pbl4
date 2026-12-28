@@ -23,6 +23,7 @@ import { captureAndWait, createCameraHistoryPoller } from '../models/cameraWorkf
 import {
   PAGES,
   PAGE_DESCRIPTIONS,
+  activeSensorDevice,
   clearSession,
   currentGarden,
   esc,
@@ -113,6 +114,7 @@ export function render() {
   if (state.user && state.page === 'camera') cameraHistoryPoller.start();
   else cameraHistoryPoller.stop();
   if (!state.user) {
+    clearLiveSensorsPolling();
     appShellEl.classList.add('auth-mode');
     authScreenEl.hidden = false;
     authScreenEl.innerHTML = renderAuthScreenMarkup();
@@ -240,6 +242,85 @@ export function navigateRoute(update, { replace = false, scroll = true } = {}) {
   if (scroll) window.scrollTo(0, 0);
 }
 
+let liveRefreshBusy = false;
+let liveSensorsTimer = null;
+let liveRefreshSeq = 0;
+let pumpActionSeq = 0;
+
+function canRefreshLiveSensors() {
+  return Boolean(
+    state.user &&
+    state.token &&
+    !document.hidden &&
+    (state.page === 'home' || state.page === 'history') &&
+    !state.pumpBusy &&
+    !state.creatingGreenhouse &&
+    !state.editingGreenhouse &&
+    !state.creatingDevice &&
+    !state.creatingArea
+  );
+}
+
+async function refreshLiveSensors() {
+  if (liveRefreshBusy || !canRefreshLiveSensors()) return;
+  const device = activeSensorDevice();
+  const garden = currentGarden();
+  if (!device?.device_id && !garden?.greenhouse_id) return;
+
+  const reqSeq = ++liveRefreshSeq;
+  const reqPumpSeq = pumpActionSeq;
+  const logLimit = state.page === 'history' ? 50 : 10;
+
+  liveRefreshBusy = true;
+  try {
+    const [logs, devices, notifications, actuatorPayload] = await Promise.all([
+      device?.device_id
+        ? apiRequest('/api/sensors/' + encodeURIComponent(device.device_id) + '?limit=200').catch(
+            (err) => (err?.status === 404 ? [] : null)
+          )
+        : Promise.resolve(null),
+      apiRequest('/api/devices').catch(() => null),
+      apiRequest('/api/notifications?limit=50').catch(() => null),
+      garden?.greenhouse_id
+        ? refreshGardenActuators(garden.greenhouse_id, logLimit).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    if (!canRefreshLiveSensors() || reqSeq !== liveRefreshSeq || reqPumpSeq !== pumpActionSeq) {
+      return;
+    }
+    if (device?.device_id && Array.isArray(logs)) {
+      state.logs[device.device_id] = logs;
+    }
+    if (Array.isArray(devices)) {
+      state.devices = devices;
+    }
+    if (Array.isArray(notifications)) {
+      state.notifications = notifications;
+    }
+    if (garden?.greenhouse_id && actuatorPayload) {
+      state.actuators[garden.greenhouse_id] = actuatorPayload;
+    }
+    render();
+  } catch {
+    // Ignore transient network errors
+  } finally {
+    liveRefreshBusy = false;
+  }
+}
+
+function clearLiveSensorsPolling() {
+  if (liveSensorsTimer) {
+    clearInterval(liveSensorsTimer);
+    liveSensorsTimer = null;
+  }
+}
+
+function startLiveSensorsPolling() {
+  if (liveSensorsTimer) return;
+  liveSensorsTimer = setInterval(refreshLiveSensors, 2000);
+}
+
 async function loadData() {
   if (!state.user) {
     render();
@@ -261,28 +342,45 @@ async function loadData() {
   render();
 }
 
-async function handlePumpAction({ mode, toggle }) {
+async function handlePumpAction({ mode, toggle, resetError }) {
   const garden = currentGarden();
   if (!garden || state.pumpBusy) return;
+  const currentPump = state.actuators[garden.greenhouse_id]?.actuators?.find(
+    (a) => a.actuator_type === 'PUMP'
+  );
+  if (mode && !toggle && !resetError && currentPump?.control_mode === mode) {
+    return;
+  }
+
+  pumpActionSeq += 1;
   state.pumpBusy = true;
   state.pumpError = '';
   state.pumpMessage = '';
   render();
 
-  const payload = { area_id: state.pumpAreaId || null };
-  if (mode) payload.control_mode = mode;
-  if (toggle === 'on' || toggle === 'off') {
-    payload.control_mode = 'MANUAL';
-    payload.is_on = toggle === 'on';
+  const payload = {};
+  if (state.pumpAreaId) payload.area_id = state.pumpAreaId;
+  if (resetError) {
+    payload.reset_error = true;
+  } else {
+    if (mode) payload.control_mode = mode;
+    if (toggle === 'on' || toggle === 'off') {
+      payload.control_mode = 'MANUAL';
+      payload.is_on = toggle === 'on';
+    }
   }
 
   try {
     const result = await updatePumpControl(garden.greenhouse_id, payload);
-    const mqttOk = result?.mqtt?.published;
-    if (toggle) {
+    const fbOk = result?.firebase?.published ?? result?.mqtt?.published;
+    if (resetError) {
       state.pumpMessage =
-        mqttOk ? 'Đã gửi lệnh; chờ board xác nhận trạng thái relay.' :
-          'Chưa gửi được lệnh tới board. Kiểm tra kết nối; không coi bơm đã đổi trạng thái.';
+        'Đã gửi lệnh mở khóa & reset lỗi máy bơm' +
+        (fbOk ? ' lên Firebase RTDB cho ESP32-S3.' : ' (đang chờ đồng bộ Firebase).');
+    } else if (toggle) {
+      state.pumpMessage =
+        (toggle === 'on' ? 'Đã bật Bơm nước.' : 'Đã tắt Bơm nước.') +
+        (fbOk ? ' Đã đồng bộ lên Firebase RTDB.' : ' Chờ board xác nhận trạng thái relay.');
     } else {
       state.pumpMessage =
         mode === 'AUTO'
@@ -387,6 +485,7 @@ async function handleDiagnoseSubmit(event) {
     const result = await uploadDiagnose(formData);
     if (state.greenhouseId !== gardenId || state.token !== userToken) return;
     state.diagnosisResult = result;
+    state.esp32StreamMode = 'snapshot';
     state.cameraUploadProgress = 'Phân tích hoàn tất!';
     // Refresh logs list
     state.cameraLogs = await loadCameraLogs(state.greenhouseId, 30).catch(() => state.cameraLogs);
@@ -538,6 +637,7 @@ async function handleAuthSubmit(event) {
     state.error = '';
     setProfileOpen(false);
     await loadData();
+    startLiveSensorsPolling();
     writeRoute(true);
   } catch (error) {
     state.authError = error.message;
@@ -910,6 +1010,10 @@ function bindEvents() {
       handlePumpAction({ toggle: pumpToggleBtn.dataset.pumpToggle });
       return;
     }
+    if (event.target.closest('[data-pump-reset]')) {
+      handlePumpAction({ resetError: true });
+      return;
+    }
 
     if (event.target.closest('[data-action="add-area"]')) {
       if (!state.user || state.areaSaving || !state.detailId) return;
@@ -1172,21 +1276,7 @@ export async function startApp() {
   profilePanelEl = document.querySelector('#profile-panel');
 
   bindEvents();
-  // Refresh acknowledgements without erasing a configuration form being edited.
-  let refreshingPump = false;
-  setInterval(async () => {
-    if (!state.user || state.page !== 'home' || state.pumpBusy || refreshingPump ||
-        document.querySelector('.irrigation-panel details[open]')) return;
-    const garden = currentGarden();
-    if (!garden) return;
-    refreshingPump = true;
-    try {
-      await refreshGardenActuators(garden.greenhouse_id);
-      if (state.page === 'home' && !document.querySelector('.irrigation-panel details[open]')) render();
-    } catch {
-      // Preserve the last snapshot; its device timestamp remains visible.
-    } finally { refreshingPump = false; }
-  }, 10000);
+  startLiveSensorsPolling();
 
   const route = readRoute();
   if (!state.token) {

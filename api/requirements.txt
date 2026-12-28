@@ -2,6 +2,7 @@ fastapi
 uvicorn
 sqlalchemy
 psycopg2-binary
+httpx
 paho-mqtt
 python-dotenv
 pyserial
