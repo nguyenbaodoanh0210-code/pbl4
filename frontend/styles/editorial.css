@@ -235,10 +235,28 @@
 .app-shell:not(.auth-mode) .pump-alert-box{
   display:flex;
   flex-direction:column;
-  gap:3px;
+  gap:6px;
   margin:0 0 14px;
 }
 .app-shell:not(.auth-mode) .pump-alert-box strong{font-size:13px}
+.app-shell:not(.auth-mode) .pump-reset-btn{margin-top:4px}
+.app-shell:not(.auth-mode) .pump-telemetry-notes{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin:0 0 12px;
+}
+.app-shell:not(.auth-mode) .pump-note-pill{
+  display:inline-flex;
+  align-items:center;
+  padding:4px 9px;
+  border-radius:2px;
+  font-size:11px;
+  font-weight:600;
+}
+.app-shell:not(.auth-mode) .pump-note-pill.is-warn{background:var(--amber-bg);color:var(--amber)}
+.app-shell:not(.auth-mode) .pump-note-pill.is-err{background:var(--red-bg);color:var(--red)}
+.app-shell:not(.auth-mode) .pump-meta-wide{grid-column:1 / -1}
 .app-shell:not(.auth-mode) .pump-status-meta{
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));

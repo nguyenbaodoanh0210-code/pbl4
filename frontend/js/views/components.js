@@ -13,6 +13,7 @@ import {
   formatDate,
   formatRelativeTime,
   gardenSensorDevices,
+  isSensorStale,
   state,
 } from '../models/store.js';
 
@@ -101,20 +102,29 @@ export function sensorStatusBanner(device, latest) {
   }
   const rel = formatRelativeTime(latest.timestamp);
   const exact = formatDate(latest.timestamp);
-  if (device.is_online) {
+  if (!device.is_online) {
     return (
-      '<div class="banner sensor-status-banner">' +
-      pill('Đang trực tuyến', '') +
-      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · cập nhật ' +
-      esc(rel) + ' (' + esc(exact) + ') · tự làm mới 5s</span>' +
+      '<div class="banner danger sensor-status-banner">' +
+      pill('Ngoại tuyến', 'error') +
+      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · bản ghi cuối ' +
+      esc(rel) + ' (' + esc(exact) + ')</span>' +
+      '</div>'
+    );
+  }
+  if (isSensorStale(device, latest)) {
+    return (
+      '<div class="banner warning sensor-status-banner">' +
+      pill('Mất tín hiệu / Dữ liệu cũ', 'pending') +
+      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · quá 90s chưa có dữ liệu mới · bản ghi cuối ' +
+      esc(rel) + ' (' + esc(exact) + ')</span>' +
       '</div>'
     );
   }
   return (
-    '<div class="banner danger sensor-status-banner">' +
-    pill('Ngoại tuyến', 'error') +
-    ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · bản ghi cuối ' +
-    esc(rel) + ' (' + esc(exact) + ')</span>' +
+    '<div class="banner sensor-status-banner">' +
+    pill('Đang trực tuyến', '') +
+    ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · cập nhật ' +
+    esc(rel) + ' (' + esc(exact) + ') · tự làm mới 2s</span>' +
     '</div>'
   );
 }
@@ -124,6 +134,7 @@ const PUMP_ACTION_LABELS = {
   TURN_ON: 'Bật máy bơm',
   TURN_OFF: 'Tắt máy bơm',
   MODE_CHANGE: 'Chuyển chế độ',
+  RESET_ERROR: 'Mở khóa & Reset lỗi',
 };
 
 const PUMP_SOURCE_LABELS = {
@@ -152,7 +163,7 @@ export function renderPumpLogItem(log) {
     '<div class="pump-log-badges">' +
     '<span class="pump-source-tag ' + esc(sourceVariant) + '">' + esc(sourceLabel) + '</span>' +
     '<span class="pump-ack-tag ' + (ackOk ? 'is-ack' : 'is-pending') + '">' +
-    (ackOk ? 'Đã đồng bộ' : 'Chờ MQTT') +
+    (ackOk ? 'Đã đồng bộ' : 'Chờ ESP32') +
     '</span>' +
     '</div>' +
     '<p class="tiny">' + esc(log.reason || 'Đã ghi nhận trạng thái từ thiết bị.') + '</p>' +
@@ -160,9 +171,9 @@ export function renderPumpLogItem(log) {
   );
 }
 
-export function metricCard(metricDef, value, thresholds) {
+export function metricCard(metricDef, value, thresholds, hasLatest = false, hasSensorData = true) {
   const [key, title, unit, iconName, sensorCaption] = metricDef;
-  const status = evaluateMetricStatus(key, value, thresholds);
+  const status = evaluateMetricStatus(key, value, thresholds, hasLatest, hasSensorData);
   const decimals = key === 'light_level' ? 0 : 1;
   const badgeClass =
     status.level === 'danger' ? 'error' : status.level === 'warning' ? 'pending' : '';

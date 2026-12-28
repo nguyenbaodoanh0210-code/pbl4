@@ -8,6 +8,7 @@ import os
 import uuid
 
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..core.database import SessionLocal
 from ..models import (
@@ -19,8 +20,18 @@ from ..models import (
     SensorLog,
 )
 from .access_service import resolve_effective_thresholds
-from .actuator_service import ensure_default_actuators, evaluate_auto_actuators
-from .mqtt_publisher import camera_cmd_topic, create_mqtt_client, publish_mqtt_json
+from .actuator_service import (
+    DEFAULT_AUTO_RULES,
+    INTERNAL_DEVICE_STATUS_KEY,
+    INTERNAL_PENDING_CMD_KEY,
+    ensure_default_actuators,
+)
+from .mqtt_publisher import (
+    camera_cmd_topic,
+    create_mqtt_client,
+    publish_mqtt_json,
+    register_mqtt_client,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -149,7 +160,7 @@ def _check_abnormal_environment(
     sustained_high_hum = (
         sensor_log.humidity is not None
         and sensor_log.humidity >= fungal_hum
-        and (len(high_hum_samples) >= 2 or len(recent_logs) == 1)
+        and len(high_hum_samples) >= 2
     )
     low_light = sensor_log.light_level is not None and sensor_log.light_level <= fungal_light
 
@@ -204,7 +215,7 @@ def _check_abnormal_environment(
                 category="ENV_ALERT",
                 severity=severity,
                 title=f"Cảnh báo môi trường tại {zone_name}",
-                message="; ".join(reasons) + ". Hệ thống đã kích hoạt ESP32-cam kiểm tra lá cây.",
+                message="; ".join(reasons),
                 status="UNREAD",
                 created_at=datetime.now(timezone.utc),
             )
@@ -256,14 +267,16 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
         raise ValueError("Thiết bị không tồn tại hoặc không hoạt động")
 
     measured_at = _parse_timestamp(data.get("timestamp"))
-    temperature = _number(data, "temperature", ("temp", "Temperature"), -40, 85, required=True)
-    humidity = _number(data, "humidity", ("hum", "Humidity"), 0, 100, required=True)
+    temperature = _number(data, "temperature", ("temp", "Temperature"), -40, 85, required=False)
+    humidity = _number(data, "humidity", ("hum", "Humidity"), 0, 100, required=False)
     light_level = _number(
         data, "light_level", ("light", "lux", "ldr", "Light_Level"), 0, 200000, required=False
     )
     soil_moisture = _number(
         data, "soil_moisture", ("moisture", "Soil_Moisture"), 0, 100, required=False
     )
+    if all(v is None for v in (temperature, humidity, light_level, soil_moisture)):
+        raise ValueError("Gói tin không có dữ liệu cảm biến hợp lệ")
     soil_ph = _number(data, "pH", ("soil_pH", "soil_ph", "Soil_pH"), 0, 14, required=False)
     nitrogen = _number(data, "nitrogen", ("N", "Nitrogen"), 0, 5000, required=False)
     phosphorus = _number(data, "phosphorus", ("P", "Phosphorus"), 0, 5000, required=False)
@@ -310,7 +323,7 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
         else None
     )
     thresholds = resolve_effective_thresholds(db, area=area, greenhouse=greenhouse)
-    actuator_changes = evaluate_auto_actuators(db, device, new_log, thresholds)
+    # ESP32-S3 là Single Source of Truth cho ma trận tưới 4 tầng AUTO; backend chỉ kiểm tra ENV_ALERT.
     alert_info = _check_abnormal_environment(
         db, device, greenhouse, area, new_log, thresholds
     )
@@ -319,7 +332,7 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
     return {
         "status": "saved",
         "log_id": new_log.log_id,
-        "actuator_changes": actuator_changes,
+        "actuator_changes": [],
         "alert": alert_info,
     }
 
@@ -348,54 +361,142 @@ def process_pump_status_payload(
     now = datetime.now(timezone.utc)
     pump_on = bool(data.get("pumpOn", data.get("is_on", target.is_on)))
     esp_state = str(data.get("state") or "").strip().upper()
+    raw_mode = str(data.get("controlMode") or data.get("control_mode") or "").strip().upper()
     message = str(data.get("message") or "").strip()
     reason_code = str(data.get("reasonCode") or "NORMAL").strip().upper()
     is_alert = bool(data.get("alert", False))
     locked_error = bool(data.get("lockedError", False))
+    cooldown_sec = int(data.get("cooldownRemainingSec") or 0)
+    dht_valid = data.get("dhtValid")
+    soil_valid = data.get("soilValid")
+    last_command_id = str(data.get("lastCommandId") or "").strip() or None
+
+    reported_mode = None
+    if raw_mode in {"MANUAL", "AUTO"}:
+        reported_mode = raw_mode
+    elif esp_state == "MANUAL":
+        reported_mode = "MANUAL"
+    elif esp_state in {"IDLE", "WATERING_STANDARD", "WATERING_RESCUE", "COOLDOWN", "LOCKED_ERROR"}:
+        reported_mode = "AUTO"
+
+    # Lưu telemetry chi tiết từ ESP32 vào auto_rules["device_status"]
+    rules_dict = dict(target.auto_rules) if isinstance(target.auto_rules, dict) else dict(DEFAULT_AUTO_RULES["PUMP"])
+    pending = rules_dict.get(INTERNAL_PENDING_CMD_KEY)
+
+    rules_dict[INTERNAL_DEVICE_STATUS_KEY] = {
+        "state": esp_state or ("MANUAL" if reported_mode == "MANUAL" else "IDLE"),
+        "control_mode": reported_mode or target.control_mode,
+        "pump_on": pump_on,
+        "reason_code": reason_code,
+        "message": message,
+        "alert": is_alert,
+        "locked_error": locked_error,
+        "cooldown_remaining_sec": max(0, cooldown_sec),
+        "dht_valid": bool(dht_valid) if dht_valid is not None else None,
+        "soil_valid": bool(soil_valid) if soil_valid is not None else None,
+        "last_command_id": last_command_id,
+        "reported_at": now.isoformat(),
+    }
+
+    # Kiểm tra ACK lệnh mới nhất & cửa sổ grace period chống race condition
+    grace_active = False
+    if isinstance(pending, dict):
+        cmd_id = pending.get("command_id")
+        log_id = pending.get("log_id")
+        sent_at_raw = pending.get("sent_at")
+        desired_mode = pending.get("desired_mode")
+        desired_is_on = pending.get("desired_is_on")
+        is_reset_cmd = bool(pending.get("reset_error"))
+
+        cmd_matched = bool(cmd_id and last_command_id == cmd_id)
+        if not cmd_matched and not last_command_id:
+            if is_reset_cmd and not locked_error:
+                cmd_matched = True
+            elif not is_reset_cmd and reported_mode == desired_mode and pump_on == desired_is_on:
+                cmd_matched = True
+
+        if cmd_matched:
+            if log_id:
+                pending_log = db.query(ActuatorLog).filter(ActuatorLog.log_id == log_id).first()
+                if pending_log is not None and pending_log.ack_status != "ACK":
+                    pending_log.ack_status = "ACK"
+            rules_dict.pop(INTERNAL_PENDING_CMD_KEY, None)
+        elif sent_at_raw and target.last_changed_by == "USER":
+            try:
+                sent_at = datetime.fromisoformat(str(sent_at_raw).replace("Z", "+00:00"))
+                if (now - sent_at).total_seconds() < 5.0:
+                    grace_active = True
+                else:
+                    rules_dict.pop(INTERNAL_PENDING_CMD_KEY, None)
+            except ValueError:
+                rules_dict.pop(INTERNAL_PENDING_CMD_KEY, None)
+
+    target.auto_rules = rules_dict
+    flag_modified(target, "auto_rules")
 
     prev_on = bool(target.is_on)
-    target.is_on = pump_on
-    if esp_state == "MANUAL":
-        target.control_mode = "MANUAL"
-    elif esp_state in {"IDLE", "WATERING_STANDARD", "WATERING_RESCUE", "COOLDOWN", "LOCKED_ERROR"}:
-        target.control_mode = "AUTO"
+    if not grace_active:
+        target.is_on = pump_on
+        if reported_mode is not None:
+            target.control_mode = reported_mode
+        target.last_changed_by = "ESP_DEVICE"
+        target.updated_at = now
+
     if device is not None:
         if not target.device_id:
             target.device_id = device.device_id
         device.is_online = True
         device.last_updated = now
-    target.last_changed_by = "ESP_DEVICE"
-    target.updated_at = now
 
-    # Ghi log khi ESP tự đổi trạng thái bơm (bật/tắt)
-    if prev_on != pump_on:
-        db.add(
-            ActuatorLog(
-                log_id=str(uuid.uuid4()),
-                actuator_id=target.actuator_id,
-                user_id=None,
-                action="TURN_ON" if pump_on else "TURN_OFF",
-                trigger_source=("MANUAL" if target.control_mode == "MANUAL" else "ESP_AUTO"),
-                reason=message or f"ESP cập nhật trạng thái bơm: {esp_state or ('ON' if pump_on else 'OFF')}",
-                ack_status="ACK",
-                created_at=now,
+    # Ghi log khi ESP tự đổi trạng thái bơm (tránh ghi trùng TURN_OFF với topic /history)
+    if not grace_active and prev_on != pump_on:
+        skip_off_log = False
+        if not pump_on:
+            if esp_state == "COOLDOWN":
+                skip_off_log = True
+            else:
+                recent_history = (
+                    db.query(ActuatorLog)
+                    .filter(
+                        ActuatorLog.actuator_id == target.actuator_id,
+                        ActuatorLog.action == "WATERING_DONE",
+                        ActuatorLog.created_at >= now - timedelta(seconds=5),
+                    )
+                    .first()
+                )
+                if recent_history is not None:
+                    skip_off_log = True
+
+        if not skip_off_log:
+            db.add(
+                ActuatorLog(
+                    log_id=str(uuid.uuid4()),
+                    actuator_id=target.actuator_id,
+                    user_id=None,
+                    action="TURN_ON" if pump_on else "TURN_OFF",
+                    trigger_source=("MANUAL" if target.control_mode == "MANUAL" else "ESP_AUTO"),
+                    reason=message or f"ESP cập nhật trạng thái bơm: {esp_state or ('ON' if pump_on else 'OFF')}",
+                    ack_status="ACK",
+                    created_at=now,
+                )
             )
-        )
 
-    # Tạo thông báo cảnh báo nếu ESP báo lỗi chạy khô / tưới cứu nguy / timeout
+    # Tạo thông báo cảnh báo theo (greenhouse_id, reason_code); CRITICAL vượt cooldown của WARNING
     alert_created = False
     if is_alert or locked_error:
         cooldown_since = now - timedelta(minutes=15)
-        recent_alert = (
-            db.query(Notification)
-            .filter(
-                Notification.greenhouse_id == greenhouse.greenhouse_id,
-                Notification.category == "PUMP_ALERT",
-                Notification.created_at >= cooldown_since,
-            )
-            .first()
+        severity = "CRITICAL" if locked_error else "WARNING"
+        alert_title = f"Cảnh báo máy bơm ({reason_code})"
+        alert_query = db.query(Notification).filter(
+            Notification.greenhouse_id == greenhouse.greenhouse_id,
+            Notification.category == "PUMP_ALERT",
+            Notification.title == alert_title,
+            Notification.created_at >= cooldown_since,
         )
-        if recent_alert is None:
+        if severity == "CRITICAL":
+            alert_query = alert_query.filter(Notification.severity == "CRITICAL")
+
+        if alert_query.first() is None:
             db.add(
                 Notification(
                     notification_id=str(uuid.uuid4()),
@@ -404,8 +505,8 @@ def process_pump_status_payload(
                     area_id=device.area_id if device else None,
                     device_id=device.device_id if device else None,
                     category="PUMP_ALERT",
-                    severity="CRITICAL" if locked_error else "WARNING",
-                    title=f"Cảnh báo máy bơm ({reason_code})",
+                    severity=severity,
+                    title=alert_title,
                     message=message or f"Máy bơm phát cảnh báo: {reason_code}",
                     status="UNREAD",
                     created_at=now,
@@ -417,7 +518,7 @@ def process_pump_status_payload(
     return {
         "status": "updated",
         "greenhouse_id": greenhouse.greenhouse_id,
-        "pump_on": pump_on,
+        "pump_on": target.is_on,
         "state": esp_state,
         "alert_created": alert_created,
     }
@@ -429,7 +530,7 @@ def process_pump_history_payload(
     topic: str | None = None,
     verify_token: bool = True,
 ) -> dict:
-    """Persist completed pump watering session from ESP32 into ActuatorLog."""
+    """Persist completed pump watering session from ESP32 into ActuatorLog (with deduplication)."""
     if not isinstance(payload, dict):
         raise ValueError("Payload phải là JSON object")
 
@@ -450,6 +551,36 @@ def process_pump_history_payload(
     soil_after = data.get("soilAfter")
     created_at = _parse_epoch_or_now(data.get("timestamp"))
 
+    # Chống trùng lặp khi MQTT gửi lại QoS 1 hoặc trùng bản tin
+    existing_dup = (
+        db.query(ActuatorLog)
+        .filter(
+            ActuatorLog.actuator_id == target.actuator_id,
+            ActuatorLog.action == "WATERING_DONE",
+            ActuatorLog.trigger_source == session_type,
+            ActuatorLog.created_at >= created_at - timedelta(seconds=2),
+            ActuatorLog.created_at <= created_at + timedelta(seconds=2),
+            ActuatorLog.reason.like(f"%: {duration_sec}s%"),
+        )
+        .first()
+    )
+    if existing_dup is not None:
+        return {
+            "status": "duplicate",
+            "log_id": existing_dup.log_id,
+            "greenhouse_id": greenhouse.greenhouse_id,
+            "duration_sec": duration_sec,
+        }
+
+    # Xóa log TURN_OFF tự động sinh ra ngay trước đó nếu /status tới trước /history vài mili-giây
+    now = datetime.now(timezone.utc)
+    db.query(ActuatorLog).filter(
+        ActuatorLog.actuator_id == target.actuator_id,
+        ActuatorLog.action == "TURN_OFF",
+        ActuatorLog.trigger_source == "ESP_AUTO",
+        ActuatorLog.created_at >= now - timedelta(seconds=5),
+    ).delete(synchronize_session=False)
+
     soil_note = ""
     if soil_before is not None and soil_after is not None:
         soil_note = f", độ ẩm đất {float(soil_before):.1f}% → {float(soil_after):.1f}%"
@@ -469,7 +600,7 @@ def process_pump_history_payload(
     db.add(log)
     if device is not None:
         device.is_online = True
-        device.last_updated = datetime.now(timezone.utc)
+        device.last_updated = now
     db.commit()
 
     return {
@@ -521,4 +652,5 @@ def start_mqtt():
     client.on_message = on_message
     client.connect(MQTT_BROKER, MQTT_PORT, 60)
     client.loop_start()
+    register_mqtt_client(client)
     return client

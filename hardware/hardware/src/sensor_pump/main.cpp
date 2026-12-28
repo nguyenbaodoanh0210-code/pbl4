@@ -1,66 +1,23 @@
 #include <Arduino.h>
 #include <WiFi.h>
-#include <WiFiClient.h>
-#include <PubSubClient.h>
-#include <ArduinoJson.h>
 #include <time.h>
 #include <DHT.h>
+#include <Firebase_ESP_Client.h>
+#include "addons/RTDBHelper.h"
 #include "config.h"
 
-// ============================================================
-// GIÁ TRỊ MẶC ĐỊNH CHO MQTT & LDR (NẾU CHƯA KHAI BÁO TRONG config.h)
-// ============================================================
 #ifndef LDR_PIN
-  #define LDR_PIN                34   // Chân ADC cho cảm biến ánh sáng LDR (đổi theo mạch thực tế)
+  #define LDR_PIN 2
+#endif
+#ifndef LDR_INVERTED
+  #define LDR_INVERTED false
 #endif
 
-#ifndef SENSOR_DEVICE_ID
-  #define SENSOR_DEVICE_ID       "NODEMCU-CHILI-01"
-#endif
-
-#ifndef DEVICE_TOKEN
-  #define DEVICE_TOKEN           "UP/maSoJ2+8pkBbYUiXqs5h/7cSqw5WvK2yaSaFw8jh6EMvMZuNrGfu5s+hyt8qG"
-#endif
-
-#ifndef MQTT_BROKER
-  #define MQTT_BROKER            "test.mosquitto.org"
-#endif
-
-#ifndef MQTT_PORT
-  #define MQTT_PORT              1883
-#endif
-
-#ifndef TOPIC_SENSORS
-  #define TOPIC_SENSORS          "smart_greenhouse/24T_Nhat1/sensors"
-#endif
-
-#ifndef TOPIC_PUMP_CMD
-  #define TOPIC_PUMP_CMD         "smart_garden/garden-outdoor-01/control"
-#endif
-
-#ifndef TOPIC_PUMP_STATUS
-  #define TOPIC_PUMP_STATUS      "smart_garden/garden-outdoor-01/status"
-#endif
-
-#ifndef TOPIC_PUMP_HISTORY
-  #define TOPIC_PUMP_HISTORY     "smart_garden/garden-outdoor-01/history"
-#endif
-
-#ifndef MQTT_SEND_INTERVAL_MS
-  #define MQTT_SEND_INTERVAL_MS  15000
-#endif
-
-#ifndef MQTT_RECONNECT_MS
-  #define MQTT_RECONNECT_MS      3000
-#endif
-
-// ============================================================
-// KHỞI TẠO ĐỐI TƯỢNG & TRẠNG THÁI HỆ THỐNG
-// ============================================================
 DHT dht(DHT_PIN, DHTTYPE);
 
-WiFiClient espClient;
-PubSubClient mqttClient(espClient);
+FirebaseData fbdo;
+FirebaseAuth auth;
+FirebaseConfig config;
 
 enum SystemState {
   STATE_IDLE,
@@ -74,7 +31,7 @@ enum SystemState {
 SystemState currentState = STATE_IDLE;
 bool pumpIsOn            = false;
 
-// Lệnh điều khiển từ Web qua MQTT
+// Lệnh điều khiển từ App qua Firebase
 bool appManualMode       = false;
 bool appManualPumpCmd    = false;
 bool appResetCmd         = false;
@@ -90,15 +47,17 @@ int   dhtFailCount       = 0;
 // Biến đếm thời gian (non-blocking)
 unsigned long lastSensorReadTime    = 0;
 unsigned long lastDhtReadTime       = 0;
-unsigned long lastMqttPushTime      = 0;
-unsigned long lastMqttReconnectTime = 0;
+unsigned long lastFbPollTime        = 0;
+unsigned long lastFbPushTime        = 0;
 unsigned long lastWifiReconnectTime = 0;
 unsigned long lastNtpSyncTime       = 0;
 unsigned long stateStartTime        = 0;
 unsigned long dryRunCheckTime       = 0;
 unsigned long manualPumpStartTime   = 0;
 float         moistureAtDryCheck    = 0.0;
+int           autoPulseCount        = 0;
 bool          manualTimedOut        = false;
+bool          firebaseControlInit   = false;
 
 // Theo dõi phiên bơm để ghi lịch sử tưới
 time_t        pumpStartEpoch        = 0;
@@ -111,25 +70,22 @@ String currentReasonCode = "NORMAL";
 bool   currentAlertFlag  = false;
 bool   statusChanged     = true;
 
+// Đường dẫn nhánh Firebase (khớp với App Android)
+const String PATH_CONTROL = String(DEVICE_BASE_PATH) + "/control";
+const String PATH_HISTORY = String(DEVICE_BASE_PATH) + "/history";
+
 // ============================================================
-// 1. ĐỒNG BỘ GIỜ NTP (UTC ISO 8601), WIFI & MQTT
+// 1. ĐỒNG BỘ GIỜ NTP, WIFI & PHẦN CỨNG
 // ============================================================
 void syncNtpTime() {
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
-  Serial.print("Dang dong bo NTP (UTC)");
+  configTime(7 * 3600, 0, "time.google.com", "pool.ntp.org", "time.nist.gov");
+  Serial.print("Dang dong bo NTP");
   unsigned long t0 = millis();
   while (time(nullptr) < 1700000000 && millis() - t0 < 5000) {
     delay(250);
     Serial.print(".");
   }
   Serial.printf("\n[NTP] Epoch: %lld\n", (long long)time(nullptr));
-}
-
-bool getIsoTimestamp(char* outBuf, size_t bufSize) {
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo, 200)) return false;
-  strftime(outBuf, bufSize, "%Y-%m-%dT%H:%M:%SZ", &timeinfo);
-  return true;
 }
 
 void handleWiFiReconnect(unsigned long now) {
@@ -148,31 +104,10 @@ void handleNtpSync(unsigned long now) {
   if (now - lastNtpSyncTime >= NTP_RETRY_MS) {
     lastNtpSyncTime = now;
     Serial.println("[NTP] Chua co gio chuan, goi lai configTime()...");
-    configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
+    configTime(7 * 3600, 0, "time.google.com", "pool.ntp.org", "time.nist.gov");
   }
 }
 
-void handleMqttReconnect(unsigned long now) {
-  if (WiFi.status() != WL_CONNECTED) return;
-  if (mqttClient.connected()) return;
-
-  if (now - lastMqttReconnectTime >= MQTT_RECONNECT_MS) {
-    lastMqttReconnectTime = now;
-    Serial.print("[MQTT] Dang ket noi toi Broker... ");
-    String clientId = "ESP32-SensorPump-" + String((uint32_t)ESP.getEfuseMac(), HEX);
-    if (mqttClient.connect(clientId.c_str())) {
-      Serial.println("THANH CONG!");
-      mqttClient.subscribe(TOPIC_PUMP_CMD);
-      statusChanged = true;
-    } else {
-      Serial.printf("That bai (rc=%d)\n", mqttClient.state());
-    }
-  }
-}
-
-// ============================================================
-// 2. PHẦN CỨNG BƠM, LỊCH SỬ & CẢM BIẾN
-// ============================================================
 const char* getPumpSessionType(SystemState s) {
   switch (s) {
     case STATE_WATERING_RESCUE:   return "AUTO_RESCUE";
@@ -183,48 +118,50 @@ const char* getPumpSessionType(SystemState s) {
 }
 
 void pushIrrigationHistory(unsigned long durationSec) {
-  if (WiFi.status() != WL_CONNECTED || !mqttClient.connected()) {
-    Serial.println("[HISTORY] Bo qua ghi lich su do mat ket noi mang/MQTT");
+  if (WiFi.status() != WL_CONNECTED || !Firebase.ready()) {
+    Serial.println("[HISTORY] Bo qua ghi lich su do mat ket noi mang/Firebase");
     return;
   }
 
-  StaticJsonDocument<384> doc;
-  doc["device_token"] = DEVICE_TOKEN;
-  doc["device_id"]    = SENSOR_DEVICE_ID;
-  doc["type"]         = pumpSessionType;
+  FirebaseJson histJson;
+  histJson.set("type", pumpSessionType);
 
   if (pumpStartEpoch >= 1700000000) {
-    doc["timestamp"] = (int64_t)pumpStartEpoch * 1000LL;
+    histJson.set("timestamp", (int64_t)pumpStartEpoch * 1000LL);
   } else {
     time_t nowEpoch = time(nullptr);
     if (nowEpoch >= 1700000000) {
-      doc["timestamp"] = ((int64_t)nowEpoch - (int64_t)durationSec) * 1000LL;
+      int64_t estStart = ((int64_t)nowEpoch - (int64_t)durationSec) * 1000LL;
+      histJson.set("timestamp", estStart);
+    } else {
+      FirebaseJson serverTs;
+      serverTs.set(".sv", "timestamp");
+      histJson.set("timestamp", serverTs);
     }
   }
 
-  doc["durationSec"] = (int)durationSec;
-  doc["soilBefore"]  = round(soilBefore * 10.0) / 10.0;
-  doc["soilAfter"]   = round(soilMoisture * 10.0) / 10.0;
+  histJson.set("durationSec", (int)durationSec);
+  histJson.set("soilBefore",  round(soilBefore * 10.0) / 10.0);
+  histJson.set("soilAfter",   round(soilMoisture * 10.0) / 10.0);
 
-  char jsonBuffer[384];
-  serializeJson(doc, jsonBuffer);
-
-  if (mqttClient.publish(TOPIC_PUMP_HISTORY, jsonBuffer)) {
-    Serial.printf("[HISTORY] Da gui lich su MQTT (%s, %lus, %.1f%% -> %.1f%%)\n",
-                  pumpSessionType.c_str(), durationSec, soilBefore, soilMoisture);
+  if (!Firebase.RTDB.pushJSON(&fbdo, PATH_HISTORY, &histJson)) {
+    Serial.printf("[LOI history %d] %s\n", fbdo.httpCode(), fbdo.errorReason().c_str());
   } else {
-    Serial.println("[HISTORY] Loi gui lich su qua MQTT!");
+    Serial.printf("[HISTORY] Da ghi lich su (%s, %lus, %.1f%% -> %.1f%%)\n",
+                  pumpSessionType.c_str(), durationSec, soilBefore, soilMoisture);
   }
 }
 
 void setPump(bool turnOn) {
   if (pumpIsOn != turnOn) {
     if (turnOn) {
+      // Bắt đầu phiên bơm (OFF -> ON)
       pumpStartMillis = millis();
       pumpStartEpoch  = time(nullptr);
       soilBefore      = soilMoisture;
       pumpSessionType = getPumpSessionType(currentState);
     } else {
+      // Kết thúc phiên bơm (ON -> OFF)
       unsigned long durationMs = millis() - pumpStartMillis;
       if (durationMs >= HISTORY_MIN_PUMP_MS) {
         pushIrrigationHistory(durationMs / 1000);
@@ -249,9 +186,13 @@ void readAllSensors(unsigned long now, bool allowDhtRead = true) {
   int rawSoil = readAdcAverage(SOIL_PIN);
   soilMoisture = constrain((float)map(rawSoil, SOIL_DRY_RAW, SOIL_WET_RAW, 0, 100), 0.0f, 100.0f);
 
-  int rawLdr = analogRead(LDR_PIN);
+  int rawLdr = readAdcAverage(LDR_PIN, 10);
+  if (LDR_INVERTED) {
+    rawLdr = 4095 - rawLdr;
+  }
   lightLux = (float)rawLdr * (60000.0f / 4095.0f);
 
+  // Chỉ đọc DHT22 khi đủ chu kỳ >= 2.5s và không xen ngang tác vụ mạng
   if (allowDhtRead && (now - lastDhtReadTime >= DHT_READ_MS)) {
     lastDhtReadTime = now;
     float t = dht.readTemperature();
@@ -307,109 +248,96 @@ void enterCooldown(unsigned long now) {
 }
 
 // ============================================================
-// 3. GIAO TIẾP MQTT VỚI WEB (NHẬN LỆNH & GỬI CẢM BIẾN / TRẠNG THÁI)
+// 2. ĐỒNG BỘ FIREBASE (CONTROL <-> SENSORS & STATUS)
 // ============================================================
-void onMqttMessage(char* topic, byte* payload, unsigned int length) {
-  char message[320];
-  if (length >= sizeof(message)) length = sizeof(message) - 1;
-  memcpy(message, payload, length);
-  message[length] = '\0';
+void ensureControlPathInitialized() {
+  if (firebaseControlInit || WiFi.status() != WL_CONNECTED || !Firebase.ready()) return;
 
-  StaticJsonDocument<320> doc;
-  if (deserializeJson(doc, message)) return;
+  if (!Firebase.RTDB.pathExisted(&fbdo, PATH_CONTROL)) {
+    FirebaseJson initCtrl;
+    initCtrl.set("mode", "AUTO");
+    initCtrl.set("manualPump", false);
+    initCtrl.set("resetError", false);
+    if (Firebase.RTDB.setJSON(&fbdo, PATH_CONTROL, &initCtrl)) {
+      firebaseControlInit = true;
+    }
+  } else {
+    firebaseControlInit = true;
+  }
+}
 
-  if (strcmp(topic, TOPIC_PUMP_CMD) == 0) {
-    // Hỗ trợ cả schema của Web (control_mode / is_on / reset_error) và schema cũ (mode / manualPump / resetError)
-    const char* mode = doc["control_mode"] | doc["mode"];
-    if (mode) {
-      bool newManualMode = (strcmp(mode, "MANUAL") == 0);
+void pollControlFromFirebase() {
+  if (WiFi.status() != WL_CONNECTED || !Firebase.ready()) return;
+  ensureControlPathInitialized();
+
+  if (Firebase.RTDB.getJSON(&fbdo, PATH_CONTROL)) {
+    FirebaseJson &json = fbdo.jsonObject();
+    FirebaseJsonData res;
+
+    if (json.get(res, "mode") && res.type == "string") {
+      bool newManualMode = (res.stringValue == "MANUAL");
       if (!newManualMode) {
         manualTimedOut = false;
       }
       appManualMode = newManualMode;
     }
-
-    if (doc.containsKey("is_on") || doc.containsKey("manualPump")) {
-      bool cmdOn = doc.containsKey("is_on") ? doc["is_on"].as<bool>() : doc["manualPump"].as<bool>();
-      if (cmdOn) {
+    if (json.get(res, "manualPump") && res.type == "boolean") {
+      if (res.boolValue) {
         manualTimedOut = false;
       }
-      appManualPumpCmd = cmdOn;
+      appManualPumpCmd = res.boolValue;
     }
-
-    if (doc["reset_error"] | doc["resetError"] | false) {
+    if (json.get(res, "resetError") && res.type == "boolean" && res.boolValue) {
       appResetCmd = true;
     }
-
-    statusChanged = true;
-    Serial.printf("[MQTT CMD] mode=%s | pump=%s | reset=%s\n",
-                  appManualMode ? "MANUAL" : "AUTO",
-                  appManualPumpCmd ? "ON" : "OFF",
-                  appResetCmd ? "YES" : "NO");
   }
 }
 
-void publishSensorsToMqtt() {
-  if (WiFi.status() != WL_CONNECTED || !mqttClient.connected()) return;
-  if (!dhtValid) return;
+void pushSensorsAndStatusToFirebase(unsigned long now) {
+  if (WiFi.status() != WL_CONNECTED || !Firebase.ready()) return;
 
-  char isoTs[32];
-  if (!getIsoTimestamp(isoTs, sizeof(isoTs))) {
-    Serial.println("[NTP] Chua co thoi gian UTC nen tam bo qua goi tin cam bien.");
-    return;
-  }
+  FirebaseJson serverTs;
+  serverTs.set(".sv", "timestamp");
 
-  StaticJsonDocument<384> doc;
-  doc["device_token"]  = DEVICE_TOKEN;
-  doc["device_id"]     = SENSOR_DEVICE_ID;
-  doc["timestamp"]     = isoTs;
-  doc["temperature"]   = serialized(String(temperatureC, 1));
-  doc["humidity"]      = serialized(String(airHumidity, 1));
-  doc["soil_moisture"] = serialized(String(soilMoisture, 1));
-  doc["light_level"]   = (int)lightLux;
+  // 1. Nhánh sensors
+  FirebaseJson sensorJson;
+  sensorJson.set("soilMoisture", round(soilMoisture * 10.0) / 10.0);
+  sensorJson.set("temperature",  round(temperatureC * 10.0) / 10.0);
+  sensorJson.set("airHumidity",  round(airHumidity * 10.0) / 10.0);
+  sensorJson.set("lightLux",     (int)lightLux);
+  sensorJson.set("lastUpdated",  serverTs);
+  sensorJson.set("dhtValid",     dhtValid);
 
-  char jsonBuffer[384];
-  serializeJson(doc, jsonBuffer);
-
-  if (mqttClient.publish(TOPIC_SENSORS, jsonBuffer)) {
-    Serial.println("[MQTT] Da gui du lieu cam bien thanh cong!");
-  } else {
-    Serial.println("[MQTT] Loi gui du lieu cam bien!");
-  }
-}
-
-void publishStatusToMqtt(unsigned long now) {
-  if (WiFi.status() != WL_CONNECTED || !mqttClient.connected()) return;
-
+  // 2. Nhánh status
   int cooldownLeft = 0;
   if (currentState == STATE_COOLDOWN && now - stateStartTime < COOLDOWN_MS) {
-    cooldownLeft = (COOLDOWN_MS - (now - stateStartTime)) / 1000;
+    cooldownLeft = (int)((COOLDOWN_MS - (now - stateStartTime) + 999) / 1000);
   }
 
-  StaticJsonDocument<448> doc;
-  doc["device_token"]         = DEVICE_TOKEN;
-  doc["device_id"]            = SENSOR_DEVICE_ID;
-  doc["pumpOn"]               = pumpIsOn;
-  doc["state"]                = stateToString(currentState);
-  doc["message"]              = currentStatusMsg;
-  doc["reasonCode"]           = currentReasonCode;
-  doc["alert"]                = currentAlertFlag;
-  doc["lockedError"]          = (currentState == STATE_LOCKED_ERROR);
-  doc["cooldownRemainingSec"] = cooldownLeft;
-  doc["dhtValid"]             = dhtValid;
+  FirebaseJson statusJson;
+  statusJson.set("pumpOn",               pumpIsOn);
+  statusJson.set("state",                stateToString(currentState));
+  statusJson.set("message",              currentStatusMsg);
+  statusJson.set("reasonCode",           currentReasonCode);
+  statusJson.set("alert",                currentAlertFlag);
+  statusJson.set("lockedError",          currentState == STATE_LOCKED_ERROR);
+  statusJson.set("cooldownRemainingSec", cooldownLeft);
+  statusJson.set("lastUpdated",          serverTs);
 
-  char jsonBuffer[448];
-  serializeJson(doc, jsonBuffer);
+  // Gộp 2 nhánh vào 1 request updateNode duy nhất tại DEVICE_BASE_PATH
+  FirebaseJson rootJson;
+  rootJson.set("sensors", sensorJson);
+  rootJson.set("status",  statusJson);
 
-  if (!mqttClient.publish(TOPIC_PUMP_STATUS, jsonBuffer)) {
-    Serial.println("[MQTT] Loi gui trang thai bom!");
+  if (!Firebase.RTDB.updateNode(&fbdo, DEVICE_BASE_PATH, &rootJson)) {
+    Serial.printf("[LOI updateNode %d] %s\n", fbdo.httpCode(), fbdo.errorReason().c_str());
   }
 
   statusChanged = false;
 }
 
 // ============================================================
-// 4. MA TRẬN QUYẾT ĐỊNH 4 TẦNG + CHẾ ĐỘ THỦ CÔNG
+// 3. MA TRẬN QUYẾT ĐỊNH 4 TẦNG + CHẾ ĐỘ THỦ CÔNG
 // ============================================================
 void evaluateDecisionMatrix(unsigned long now) {
   // TẦNG 1A: AN TOÀN PHẦN CỨNG (KHÓA LỖI HẾT NƯỚC / CẢM BIẾN)
@@ -420,7 +348,17 @@ void evaluateDecisionMatrix(unsigned long now) {
       appManualPumpCmd = false;
       appManualMode    = false;
       manualTimedOut   = false;
-      currentState     = STATE_IDLE;
+      if (WiFi.status() == WL_CONNECTED && Firebase.ready()) {
+        FirebaseJson ctrlResetJson;
+        ctrlResetJson.set("resetError", false);
+        ctrlResetJson.set("manualPump", false);
+        ctrlResetJson.set("mode", "AUTO");
+        if (!Firebase.RTDB.updateNode(&fbdo, PATH_CONTROL, &ctrlResetJson)) {
+          Serial.printf("[LOI reset control %d] %s\n", fbdo.httpCode(), fbdo.errorReason().c_str());
+        }
+      }
+      currentState   = STATE_IDLE;
+      autoPulseCount = 0;
       updateStatus("Da Reset he thong, san sang hoat dong", "NORMAL");
     } else {
       updateStatus("CANH BAO: Het nuoc / loi cam bien!", "DRY_RUN_LOCKED", true);
@@ -429,11 +367,15 @@ void evaluateDecisionMatrix(unsigned long now) {
   }
   if (appResetCmd) {
     appResetCmd = false;
+    if (WiFi.status() == WL_CONNECTED && Firebase.ready()) {
+      Firebase.RTDB.setBool(&fbdo, PATH_CONTROL + "/resetError", false);
+    }
   }
 
   // TẦNG 1B: CHẾ ĐỘ BƠM THỦ CÔNG (MANUAL OVERRIDE)
   if (appManualMode) {
-    currentState = STATE_MANUAL;
+    currentState   = STATE_MANUAL;
+    autoPulseCount = 0;
 
     if (appManualPumpCmd) {
       if (!pumpIsOn) {
@@ -444,6 +386,9 @@ void evaluateDecisionMatrix(unsigned long now) {
         appManualPumpCmd = false;
         setPump(false);
         updateStatus("Da tu dong tat bom thu cong (qua 5 phut)", "MANUAL_TIMEOUT", true);
+        if (WiFi.status() == WL_CONNECTED && Firebase.ready()) {
+          Firebase.RTDB.setBool(&fbdo, PATH_CONTROL + "/manualPump", false);
+        }
         return;
       }
       setPump(true);
@@ -460,11 +405,12 @@ void evaluateDecisionMatrix(unsigned long now) {
   } else if (currentState == STATE_MANUAL) {
     manualTimedOut = false;
     setPump(false);
-    currentState = STATE_IDLE;
-    statusChanged = true;
+    currentState   = STATE_IDLE;
+    autoPulseCount = 0;
+    statusChanged  = true;
   }
 
-  // GIÁM SÁT CHU KỲ BƠM ĐANG CHẠY
+  // GIÁM SÁT CHU KỲ BƠM ĐANG CHẠY (Bật 5s -> Tắt & chờ 10s kiểm tra lại)
   if (currentState == STATE_WATERING_RESCUE) {
     if (now - stateStartTime >= RESCUE_PUMP_MS) {
       enterCooldown(now);
@@ -473,40 +419,29 @@ void evaluateDecisionMatrix(unsigned long now) {
   }
 
   if (currentState == STATE_WATERING_STANDARD) {
-    if (now - dryRunCheckTime >= DRY_RUN_CHECK_MS) {
-      if ((soilMoisture - moistureAtDryCheck) < MIN_MOISTURE_GAIN) {
-        setPump(false);
-        currentState = STATE_LOCKED_ERROR;
-        updateStatus("CANH BAO: Het nuoc / loi cam bien!", "DRY_RUN_LOCKED", true);
-        return;
-      }
-      dryRunCheckTime    = now;
-      moistureAtDryCheck = soilMoisture;
-    }
-
-    if (soilMoisture >= SOIL_TARGET_PCT) {
+    if ((now - stateStartTime >= STANDARD_PUMP_MS) || (soilMoisture >= SOIL_TARGET_PCT)) {
       enterCooldown(now);
     }
     return;
   }
 
-  // TẦNG 2: CHỐNG NGẬP ÚNG (CHỜ NƯỚC NGẤM 60s)
+  // TẦNG 2: CHỐNG NGẬP ÚNG (CHỜ NƯỚC NGẤM 10s RỒI KIỂM TRA LẠI)
   if (currentState == STATE_COOLDOWN) {
     setPump(false);
     if (now - stateStartTime >= COOLDOWN_MS) {
       currentState = STATE_IDLE;
     } else {
-      updateStatus("Dang cho nuoc ngam...", "COOLDOWN");
+      updateStatus("Dang cho nuoc ngam (10s)...", "COOLDOWN");
       return;
     }
   }
 
-  // TẦNG 4A: TƯỚI CỨU NGUY (< 15%, bỏ qua Tầng 3)
+  // TẦNG 4A: TƯỚI CỨU NGUY (< 15%, bỏ qua Tầng 3, bật 5s rồi nghỉ 10s)
   if (soilMoisture < SOIL_CRITICAL_PCT) {
     currentState   = STATE_WATERING_RESCUE;
     stateStartTime = now;
     setPump(true);
-    updateStatus("KHAN CAP: Dat kho kiet, bom 3s!", "WATERING_RESCUE", true);
+    updateStatus("KHAN CAP: Dat kho kiet, bom cuu nguy 5s!", "WATERING_RESCUE", true);
     return;
   }
 
@@ -515,39 +450,57 @@ void evaluateDecisionMatrix(unsigned long now) {
     if (dhtValid) {
       if (temperatureC > TEMP_HOT_C) {
         setPump(false);
+        autoPulseCount = 0;
         updateStatus("Tam hoan: Nhiet do qua cao, tranh soc nhiet", "BLOCK_TEMP_HIGH");
         return;
       }
       if (airHumidity > AIR_HUM_HIGH_PCT) {
         setPump(false);
+        autoPulseCount = 0;
         updateStatus("Tam hoan: Do am khong khi cao, tranh nam", "BLOCK_HUMIDITY_HIGH");
         return;
       }
       if (temperatureC < TEMP_COLD_C) {
         setPump(false);
+        autoPulseCount = 0;
         updateStatus("Tam hoan: Nhiet do qua thap", "BLOCK_TEMP_LOW");
         return;
       }
     }
 
-    // TẦNG 4B: TƯỚI TIÊU CHUẨN (15% - 40% & thời tiết an toàn)
-    currentState       = STATE_WATERING_STANDARD;
-    stateStartTime     = now;
-    dryRunCheckTime    = now;
-    moistureAtDryCheck = soilMoisture;
+    // Kiểm tra chống chạy khô sau DRY_RUN_MAX_PULSES nhịp (5s bật + 10s kiểm tra lại)
+    if (autoPulseCount == 0) {
+      moistureAtDryCheck = soilMoisture;
+    } else if (autoPulseCount >= DRY_RUN_MAX_PULSES) {
+      if ((soilMoisture - moistureAtDryCheck) < MIN_MOISTURE_GAIN) {
+        setPump(false);
+        autoPulseCount = 0;
+        currentState   = STATE_LOCKED_ERROR;
+        updateStatus("CANH BAO: Het nuoc / loi cam bien!", "DRY_RUN_LOCKED", true);
+        return;
+      }
+      autoPulseCount     = 0;
+      moistureAtDryCheck = soilMoisture;
+    }
+
+    // TẦNG 4B: TƯỚI TIÊU CHUẨN (15% - 40% & thời tiết an toàn -> bật 5s rồi nghỉ 10s)
+    autoPulseCount++;
+    currentState   = STATE_WATERING_STANDARD;
+    stateStartTime = now;
     setPump(true);
-    updateStatus("Dang tuoi tieu chuan...", "WATERING_STANDARD");
+    updateStatus("Dang tuoi tieu chuan (5s)...", "WATERING_STANDARD");
     return;
   }
 
   // MẶC ĐỊNH: ĐẤT ĐỦ ẨM (>= 40%)
   setPump(false);
-  currentState = STATE_IDLE;
+  autoPulseCount = 0;
+  currentState   = STATE_IDLE;
   updateStatus("Do am dat on dinh", "NORMAL");
 }
 
 // ============================================================
-// 5. SETUP & LOOP
+// 4. SETUP & LOOP
 // ============================================================
 void setup() {
   Serial.begin(115200);
@@ -574,9 +527,13 @@ void setup() {
     Serial.println("\n[WARN] Khong ket noi duoc WiFi trong 15s, chuyen sang che do offline an toan!");
   }
 
-  mqttClient.setBufferSize(512);
-  mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
-  mqttClient.setCallback(onMqttMessage);
+  config.database_url     = DATABASE_URL;
+  config.signer.test_mode = true;
+  Firebase.begin(&config, &auth);
+  Firebase.reconnectWiFi(true);
+
+  // Tự khởi tạo nhánh control mặc định nếu chưa có (khi đã có mạng)
+  ensureControlPathInitialized();
 
   readAllSensors(millis(), false);
 }
@@ -584,6 +541,7 @@ void setup() {
 void loop() {
   unsigned long now = millis();
 
+  // Đọc cảm biến trước các tác vụ mạng/Firebase để tránh xung đột timing 1-wire của DHT22
   if (now - lastSensorReadTime >= SENSOR_READ_MS) {
     lastSensorReadTime = now;
     readAllSensors(now, true);
@@ -591,20 +549,16 @@ void loop() {
 
   handleWiFiReconnect(now);
   handleNtpSync(now);
-  handleMqttReconnect(now);
-  if (mqttClient.connected()) {
-    mqttClient.loop();
+
+  if (now - lastFbPollTime >= FB_POLL_CTRL_MS) {
+    lastFbPollTime = now;
+    pollControlFromFirebase();
   }
 
   evaluateDecisionMatrix(now);
 
-  if (statusChanged) {
-    publishStatusToMqtt(now);
-  }
-
-  if (now - lastMqttPushTime >= MQTT_SEND_INTERVAL_MS || lastMqttPushTime == 0) {
-    lastMqttPushTime = now;
-    publishSensorsToMqtt();
-    publishStatusToMqtt(now);
+  if (statusChanged || (now - lastFbPushTime >= FB_PUSH_DATA_MS)) {
+    lastFbPushTime = now;
+    pushSensorsAndStatusToFirebase(now);
   }
 }

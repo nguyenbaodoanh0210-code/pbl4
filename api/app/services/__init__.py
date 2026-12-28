@@ -19,6 +19,8 @@ from .camera_service import (
     serialize_camera_log,
     trigger_esp32_capture,
 )
+from .firebase_publisher import patch_pump_control
+from .firebase_service import start_firebase_sync, stop_firebase_sync
 from .mqtt_publisher import camera_cmd_topic, control_topic, publish_mqtt_json
 from .mqtt_service import on_connect, on_message, process_sensor_payload, start_mqtt
 from .multimodal_service import fuse_multimodal_diagnosis, summarize_env_window
@@ -34,6 +36,7 @@ __all__ = [
     "get_garden_actuators_payload",
     "on_connect",
     "on_message",
+    "patch_pump_control",
     "process_sensor_payload",
     "publish_mqtt_json",
     "require_area_access",
@@ -44,7 +47,9 @@ __all__ = [
     "resolve_effective_thresholds",
     "run_camera_diagnosis",
     "serialize_camera_log",
+    "start_firebase_sync",
     "start_mqtt",
+    "stop_firebase_sync",
     "summarize_env_window",
     "trigger_esp32_capture",
     "update_actuator_control",

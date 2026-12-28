@@ -15,7 +15,7 @@ const char* SERVER_IP        = "10.116.9.138";
 const int   SERVER_PORT      = 8000;
 
 const char* GREENHOUSE_ID    = "garden-outdoor-01";
-const char* CAMERA_DEVICE_ID = "ESP32CAM-CHILI-01";
+const char* CAMERA_DEVICE_ID = "ESP32CAM-LETTUCE-01";
 const char* DEVICE_TOKEN     = "UP/maSoJ2+8pkBbYUiXqs5h/7cSqw5WvK2yaSaFw8jh6EMvMZuNrGfu5s+hyt8qG";
 
 // MQTT Broker & Topic lệnh Camera

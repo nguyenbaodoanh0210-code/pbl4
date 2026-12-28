@@ -131,7 +131,7 @@ export function render() {
     : creatingDev
       ? 'Đăng ký thiết bị NodeMCU v2.0.0, ESP32-CAM hoặc Bơm nước.'
       : creatingArea || editingArea
-        ? 'Thiết lập giống cây mẫu (Ớt/Xà lách) và tùy chỉnh ngưỡng cảnh báo nông học.'
+        ? 'Thiết lập giống cây xà lách và tùy chỉnh ngưỡng cảnh báo nông học.'
         : detail
           ? (detail.location || 'Chưa có vị trí') +
             ' · ' +
@@ -225,6 +225,8 @@ export function navigateRoute(update, { replace = false, scroll = true } = {}) {
 
 let liveRefreshBusy = false;
 let liveSensorsTimer = null;
+let liveRefreshSeq = 0;
+let pumpActionSeq = 0;
 
 function canRefreshLiveSensors() {
   return Boolean(
@@ -247,9 +249,13 @@ async function refreshLiveSensors() {
   const garden = currentGarden();
   if (!device?.device_id && !garden?.greenhouse_id) return;
 
+  const reqSeq = ++liveRefreshSeq;
+  const reqPumpSeq = pumpActionSeq;
+  const logLimit = state.page === 'history' ? 50 : 10;
+
   liveRefreshBusy = true;
   try {
-    const [logs, devices, notifications] = await Promise.all([
+    const [logs, devices, notifications, actuatorPayload] = await Promise.all([
       device?.device_id
         ? apiRequest('/api/sensors/' + encodeURIComponent(device.device_id) + '?limit=200').catch(
             (err) => (err?.status === 404 ? [] : null)
@@ -258,10 +264,14 @@ async function refreshLiveSensors() {
       apiRequest('/api/devices').catch(() => null),
       apiRequest('/api/notifications?limit=50').catch(() => null),
       garden?.greenhouse_id
-        ? refreshGardenActuators(garden.greenhouse_id).catch(() => null)
+        ? refreshGardenActuators(garden.greenhouse_id, logLimit).catch(() => null)
         : Promise.resolve(null),
     ]);
-    if (!canRefreshLiveSensors()) return;
+
+    // Hủy kết quả polling cũ nếu người dùng vừa bấm điều khiển bơm hoặc đổi ngữ cảnh
+    if (!canRefreshLiveSensors() || reqSeq !== liveRefreshSeq || reqPumpSeq !== pumpActionSeq) {
+      return;
+    }
     if (device?.device_id && Array.isArray(logs)) {
       state.logs[device.device_id] = logs;
     }
@@ -270,6 +280,9 @@ async function refreshLiveSensors() {
     }
     if (Array.isArray(notifications)) {
       state.notifications = notifications;
+    }
+    if (garden?.greenhouse_id && actuatorPayload) {
+      state.actuators[garden.greenhouse_id] = actuatorPayload;
     }
     render();
   } catch {
@@ -288,7 +301,7 @@ function clearLiveSensorsPolling() {
 
 function startLiveSensorsPolling() {
   if (liveSensorsTimer) return;
-  liveSensorsTimer = setInterval(refreshLiveSensors, 5000);
+  liveSensorsTimer = setInterval(refreshLiveSensors, 2000);
 }
 
 async function loadData() {
@@ -312,28 +325,45 @@ async function loadData() {
   render();
 }
 
-async function handlePumpAction({ mode, toggle }) {
+async function handlePumpAction({ mode, toggle, resetError }) {
   const garden = currentGarden();
   if (!garden || state.pumpBusy) return;
+
+  const currentPump = state.actuators[garden.greenhouse_id]?.actuators?.find(
+    (a) => a.actuator_type === 'PUMP'
+  );
+  if (mode && !toggle && !resetError && currentPump?.control_mode === mode) {
+    return;
+  }
+
+  pumpActionSeq += 1;
   state.pumpBusy = true;
   state.pumpError = '';
   state.pumpMessage = '';
   render();
 
   const payload = {};
-  if (mode) payload.control_mode = mode;
-  if (toggle === 'on' || toggle === 'off') {
-    payload.control_mode = 'MANUAL';
-    payload.is_on = toggle === 'on';
+  if (resetError) {
+    payload.reset_error = true;
+  } else {
+    if (mode) payload.control_mode = mode;
+    if (toggle === 'on' || toggle === 'off') {
+      payload.control_mode = 'MANUAL';
+      payload.is_on = toggle === 'on';
+    }
   }
 
   try {
     const result = await updatePumpControl(garden.greenhouse_id, payload);
-    const mqttOk = result?.mqtt?.published;
-    if (toggle) {
+    const fbOk = result?.firebase?.published ?? result?.mqtt?.published;
+    if (resetError) {
+      state.pumpMessage =
+        'Đã gửi lệnh mở khóa & reset lỗi máy bơm' +
+        (fbOk ? ' lên Firebase RTDB cho ESP32-S3.' : ' (đang chờ đồng bộ Firebase).');
+    } else if (toggle) {
       state.pumpMessage =
         (toggle === 'on' ? 'Đã bật Bơm nước.' : 'Đã tắt Bơm nước.') +
-        (mqttOk ? ' Đã gửi lệnh MQTT tới phần cứng.' : ' Đã lưu trạng thái (chờ đồng bộ MQTT).');
+        (fbOk ? ' Đã đồng bộ lên Firebase RTDB cho phần cứng.' : ' Đã lưu trạng thái (đang chờ đồng bộ Firebase).');
     } else {
       state.pumpMessage =
         mode === 'AUTO'
@@ -547,7 +577,7 @@ function setupDropzone() {
     const file = fileInput.files[0];
     if (!file || !preview) return;
     const url = URL.createObjectURL(file);
-    preview.innerHTML = '<img src="' + url + '" alt="Ảnh đã chọn" /><span class="preview-name">' + file.name + '</span>';
+    preview.innerHTML = '<img src="' + url + '" alt="Ảnh đã chọn" /><span class="preview-name">' + esc(file.name) + '</span>';
     preview.hidden = false;
   });
 
@@ -987,6 +1017,11 @@ function bindEvents() {
       handlePumpAction({ toggle: pumpToggleBtn.dataset.pumpToggle });
       return;
     }
+    const pumpResetBtn = event.target.closest('[data-pump-reset]');
+    if (pumpResetBtn) {
+      handlePumpAction({ resetError: true });
+      return;
+    }
 
     if (event.target.closest('[data-action="add-area"]')) {
       if (!state.user || state.areaSaving || !state.detailId) return;
@@ -1282,7 +1317,9 @@ export async function startApp() {
     writeRoute(true);
     render();
     startLiveSensorsPolling();
-    if (state.page === 'camera') {
+    if (state.page === 'history') {
+      refreshLiveSensors();
+    } else if (state.page === 'camera') {
       loadCameraHistory();
       setTimeout(setupDropzone, 50);
     }

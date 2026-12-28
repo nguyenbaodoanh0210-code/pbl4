@@ -1,14 +1,16 @@
-"""Business logic for outdoor Pump actuator controls (Manual & Auto)."""
+"""Business logic for outdoor Pump actuator controls (Manual & ESP32 Single-Source-of-Truth Auto)."""
 
 from datetime import datetime, timezone
+import os
 import uuid
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..models import ActuatorLog, ActuatorState, Device, Greenhouse, SensorLog, User
 from ..schemas import ActuatorUpdateInput
-from .mqtt_publisher import control_topic, publish_mqtt_json
+from .firebase_publisher import patch_pump_control
 
 
 VALID_ACTUATOR_TYPES = {"PUMP"}
@@ -16,14 +18,35 @@ VALID_CONTROL_MODES = {"MANUAL", "AUTO"}
 
 DEFAULT_AUTO_RULES = {
     "PUMP": {
-        "turn_on_temp_above": 33.0,
-        "turn_on_humidity_below": 50.0,
-        "turn_off_humidity_above": 75.0,
+        "soil_critical_pct": 15.0,
+        "soil_dry_max_pct": 40.0,
+        "soil_target_pct": 70.0,
+        "temp_hot_c": 35.0,
+        "temp_cold_c": 15.0,
+        "air_hum_high_pct": 85.0,
+        "standard_pump_sec": 5,
+        "rescue_pump_sec": 5,
+        "cooldown_sec": 10,
+        "max_manual_pump_sec": 300,
     },
 }
 
+INTERNAL_DEVICE_STATUS_KEY = "device_status"
+INTERNAL_PENDING_CMD_KEY = "_pending_cmd"
+
+
+def extract_clean_rules(raw_rules: dict | None) -> tuple[dict, dict | None, dict | None]:
+    """Split user-facing auto_rules from internal ESP32 device_status & pending_cmd metadata."""
+    data = dict(raw_rules) if isinstance(raw_rules, dict) else {}
+    device_status = data.pop(INTERNAL_DEVICE_STATUS_KEY, None)
+    pending_cmd = data.pop(INTERNAL_PENDING_CMD_KEY, None)
+    if not data:
+        data = dict(DEFAULT_AUTO_RULES["PUMP"])
+    return data, device_status, pending_cmd
+
 
 def serialize_actuator(item: ActuatorState) -> dict:
+    clean_rules, device_status, _ = extract_clean_rules(item.auto_rules)
     return {
         "actuator_id": item.actuator_id,
         "greenhouse_id": item.greenhouse_id,
@@ -32,7 +55,8 @@ def serialize_actuator(item: ActuatorState) -> dict:
         "actuator_type": item.actuator_type,
         "control_mode": item.control_mode,
         "is_on": bool(item.is_on),
-        "auto_rules": item.auto_rules or DEFAULT_AUTO_RULES.get(item.actuator_type, {}),
+        "auto_rules": clean_rules,
+        "device_status": device_status,
         "last_changed_by": item.last_changed_by,
         "updated_at": item.updated_at.isoformat() if item.updated_at else None,
     }
@@ -80,14 +104,16 @@ def ensure_default_actuators(db: Session, greenhouse_id: str) -> list[ActuatorSt
     return [existing]
 
 
-def get_garden_actuators_payload(db: Session, greenhouse_id: str) -> dict:
+def get_garden_actuators_payload(
+    db: Session, greenhouse_id: str, log_limit: int = 10
+) -> dict:
     actuators = ensure_default_actuators(db, greenhouse_id)
     actuator_ids = [item.actuator_id for item in actuators]
     logs = (
         db.query(ActuatorLog)
         .filter(ActuatorLog.actuator_id.in_(actuator_ids))
         .order_by(ActuatorLog.created_at.desc())
-        .limit(10)
+        .limit(log_limit)
         .all()
         if actuator_ids
         else []
@@ -116,6 +142,58 @@ def update_actuator_control(
     actuators = ensure_default_actuators(db, greenhouse.greenhouse_id)
     target = actuators[0]
 
+    reset_error = bool(body.reset_error)
+    now = datetime.now(timezone.utc)
+    command_id = str(uuid.uuid4())
+    log_id = str(uuid.uuid4())
+
+    if reset_error:
+        target.control_mode = "AUTO"
+        target.is_on = False
+        rules_dict = (
+            dict(target.auto_rules)
+            if isinstance(target.auto_rules, dict)
+            else dict(DEFAULT_AUTO_RULES["PUMP"])
+        )
+        rules_dict[INTERNAL_PENDING_CMD_KEY] = {
+            "command_id": command_id,
+            "log_id": log_id,
+            "sent_at": now.isoformat(),
+            "desired_mode": "AUTO",
+            "desired_is_on": False,
+            "reset_error": True,
+        }
+        target.auto_rules = rules_dict
+        flag_modified(target, "auto_rules")
+        target.last_changed_by = "USER"
+        target.updated_at = now
+
+        fb_result = patch_pump_control({"resetError": True})
+        log = ActuatorLog(
+            log_id=log_id,
+            actuator_id=target.actuator_id,
+            user_id=current_user.user_id,
+            action="RESET_ERROR",
+            trigger_source="MANUAL",
+            reason=(
+                body.reason.strip()
+                if body.reason
+                else "Người dùng gửi lệnh mở khóa & reset lỗi máy bơm lên Firebase RTDB"
+            ),
+            ack_status="PENDING",
+            created_at=now,
+        )
+        db.add(log)
+        db.commit()
+        db.refresh(target)
+        db.refresh(log)
+        return {
+            "actuator": serialize_actuator(target),
+            "log": serialize_actuator_log(log),
+            "mqtt": fb_result,
+            "firebase": fb_result,
+        }
+
     new_mode = target.control_mode
     if body.control_mode is not None:
         candidate_mode = body.control_mode.strip().upper()
@@ -132,49 +210,72 @@ def update_actuator_control(
         )
 
     mode_changed = new_mode != target.control_mode
-    state_changed = body.is_on is not None and bool(body.is_on) != bool(target.is_on)
+    # Safe handoff: switching to MANUAL or AUTO without explicit is_on defaults manualPump OFF
+    desired_is_on = body.is_on
+    if mode_changed and desired_is_on is None:
+        desired_is_on = False
+    state_changed = desired_is_on is not None and bool(desired_is_on) != bool(target.is_on)
 
-    now = datetime.now(timezone.utc)
+    if not mode_changed and not state_changed and body.auto_rules is None:
+        return {
+            "actuator": serialize_actuator(target),
+            "log": None,
+            "mqtt": {"published": False, "skipped": True, "error": None},
+            "firebase": {"published": False, "skipped": True, "error": None},
+        }
+
     target.control_mode = new_mode
-    if body.is_on is not None:
-        target.is_on = bool(body.is_on)
+    if desired_is_on is not None:
+        target.is_on = bool(desired_is_on)
+
+    rules_dict = dict(target.auto_rules) if isinstance(target.auto_rules, dict) else dict(DEFAULT_AUTO_RULES["PUMP"])
     if body.auto_rules is not None:
-        target.auto_rules = body.auto_rules
+        for k, v in body.auto_rules.items():
+            if k not in (INTERNAL_DEVICE_STATUS_KEY, INTERNAL_PENDING_CMD_KEY):
+                rules_dict[k] = v
+
+    rules_dict[INTERNAL_PENDING_CMD_KEY] = {
+        "command_id": command_id,
+        "log_id": log_id,
+        "sent_at": now.isoformat(),
+        "desired_mode": target.control_mode,
+        "desired_is_on": bool(target.is_on),
+        "reset_error": False,
+    }
+    target.auto_rules = rules_dict
+    flag_modified(target, "auto_rules")
+
     target.last_changed_by = "USER"
     target.updated_at = now
 
-    if state_changed:
+    if state_changed and not mode_changed:
         action = "TURN_ON" if target.is_on else "TURN_OFF"
-    elif mode_changed:
+    elif mode_changed and body.is_on is None:
         action = "MODE_CHANGE"
-    else:
+    elif state_changed:
         action = "TURN_ON" if target.is_on else "TURN_OFF"
+    else:
+        action = "MODE_CHANGE"
 
-    mqtt_payload = {
-        "greenhouse_id": greenhouse.greenhouse_id,
-        "device_id": target.device_id,
-        "actuator_type": "PUMP",
-        "control_mode": target.control_mode,
-        "is_on": bool(target.is_on),
-        "timestamp": now.isoformat(),
+    firebase_payload = {
+        "mode": target.control_mode,
+        "manualPump": bool(target.is_on) if target.control_mode == "MANUAL" else False,
     }
-    mqtt_result = publish_mqtt_json(
-        control_topic(greenhouse.greenhouse_id), mqtt_payload
-    )
+    fb_result = patch_pump_control(firebase_payload)
 
-    default_reason = (
-        f"Người dùng chuyển Bơm nước sang chế độ {target.control_mode}"
-        if mode_changed and not state_changed
-        else f"Người dùng {'bật' if target.is_on else 'tắt'} Bơm nước ở chế độ {target.control_mode}"
-    )
+    if mode_changed and body.is_on is None:
+        default_reason = f"Người dùng chuyển Bơm nước sang chế độ {target.control_mode}"
+    else:
+        default_reason = f"Người dùng {'bật' if target.is_on else 'tắt'} Bơm nước ở chế độ {target.control_mode}"
+
     log = ActuatorLog(
-        log_id=str(uuid.uuid4()),
+        log_id=log_id,
         actuator_id=target.actuator_id,
         user_id=current_user.user_id,
         action=action,
         trigger_source="MANUAL",
         reason=(body.reason.strip() if body.reason else default_reason),
-        ack_status="ACK" if mqtt_result["published"] else "PENDING",
+        ack_status="PENDING",
         created_at=now,
     )
     db.add(log)
@@ -185,7 +286,8 @@ def update_actuator_control(
     return {
         "actuator": serialize_actuator(target),
         "log": serialize_actuator_log(log),
-        "mqtt": mqtt_result,
+        "mqtt": fb_result,
+        "firebase": fb_result,
     }
 
 
@@ -195,65 +297,5 @@ def evaluate_auto_actuators(
     sensor_log: SensorLog,
     thresholds: dict,
 ) -> list[dict]:
-    """Evaluate AUTO rules for the outdoor water Pump based on DHT22 + Light readings."""
-    if not device.greenhouse_id:
-        return []
-
-    actuators = ensure_default_actuators(db, device.greenhouse_id)
-    changes: list[dict] = []
-    now = datetime.now(timezone.utc)
-    temp = sensor_log.temperature
-    hum = sensor_log.humidity
-
-    for item in actuators:
-        if item.control_mode != "AUTO" or item.actuator_type != "PUMP":
-            continue
-        rules = item.auto_rules or DEFAULT_AUTO_RULES["PUMP"]
-        desired = bool(item.is_on)
-        reason = None
-
-        temp_on = float(rules.get("turn_on_temp_above", thresholds.get("max_temp", 33.0)))
-        hum_on = float(rules.get("turn_on_humidity_below", thresholds.get("min_humidity", 50.0)))
-        hum_off = float(rules.get("turn_off_humidity_above", 75.0))
-
-        if (hum is not None and hum <= hum_on) or (
-            temp is not None and temp >= temp_on and (hum is None or hum < hum_off)
-        ):
-            desired = True
-            reason = (
-                f"Tự động bật Bơm nước: độ ẩm không khí thấp ({hum}%) hoặc nắng nóng ({temp}°C)."
-            )
-        elif hum is not None and hum >= hum_off:
-            desired = False
-            reason = f"Tự động tắt Bơm nước: độ ẩm đã đạt {hum}% (≥ {hum_off}%)."
-
-        if desired != bool(item.is_on) and reason:
-            item.is_on = desired
-            item.last_changed_by = "AUTO_RULE"
-            item.updated_at = now
-            mqtt_result = publish_mqtt_json(
-                control_topic(device.greenhouse_id),
-                {
-                    "greenhouse_id": device.greenhouse_id,
-                    "device_id": item.device_id,
-                    "actuator_type": "PUMP",
-                    "control_mode": "AUTO",
-                    "is_on": desired,
-                    "reason": reason,
-                    "timestamp": now.isoformat(),
-                },
-            )
-            log = ActuatorLog(
-                log_id=str(uuid.uuid4()),
-                actuator_id=item.actuator_id,
-                user_id=None,
-                action="TURN_ON" if desired else "TURN_OFF",
-                trigger_source="AUTO_RULE",
-                reason=reason,
-                ack_status="ACK" if mqtt_result["published"] else "PENDING",
-                created_at=now,
-            )
-            db.add(log)
-            changes.append({"actuator_type": "PUMP", "is_on": desired, "reason": reason})
-
-    return changes
+    """Deprecated: ESP32-S3 is the Single Source of Truth for 4-tier AUTO watering."""
+    return []

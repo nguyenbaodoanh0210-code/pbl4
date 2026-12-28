@@ -16,6 +16,7 @@ from sqlalchemy.exc import (
 
 from .controllers import ALL_ROUTERS
 from .core.database import engine
+from .services.firebase_service import start_firebase_sync, stop_firebase_sync
 from .services.mqtt_service import start_mqtt
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     mqtt_client = None
+    enable_firebase = os.getenv("ENABLE_FIREBASE_SYNC", "true").lower() == "true"
+    if enable_firebase:
+        try:
+            start_firebase_sync()
+        except Exception as exc:
+            logger.warning("Không thể khởi động Firebase RTDB Sync lúc khởi động: %s", exc)
+
     enable_mqtt = os.getenv("ENABLE_MQTT_WORKER", "true").lower() == "true"
     if enable_mqtt:
         try:
@@ -32,6 +40,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Không thể kết nối MQTT Broker lúc khởi động: %s", exc)
     yield
+    stop_firebase_sync()
     if mqtt_client:
         try:
             mqtt_client.loop_stop()

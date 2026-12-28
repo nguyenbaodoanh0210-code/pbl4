@@ -1,12 +1,14 @@
 """Unit & integration checks for Multimodal AI fusion and ESP32-CAM diagnosis pipeline."""
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import unittest
+import uuid
 
 from fastapi import HTTPException
 
 from app.core.database import SessionLocal
-from app.models import CameraLog, Device, Greenhouse, GreenhouseArea, Notification, Recommendation, User
+from app.models import CameraLog, Device, Greenhouse, GreenhouseArea, Notification, Recommendation, SensorLog, User
 from app.services.camera_service import (
     UPLOAD_DIR,
     resolve_stored_image_path,
@@ -100,13 +102,35 @@ class TestCameraPipelineIntegration(unittest.TestCase):
 
         db = SessionLocal()
         created_log_id = None
+        created_sensor_ids = []
         saved_filename = None
         try:
             garden = db.query(Greenhouse).filter(Greenhouse.greenhouse_id == "garden-outdoor-01").first()
-            area = db.query(GreenhouseArea).filter(GreenhouseArea.area_id == "area-chili-01").first()
-            device = db.query(Device).filter(Device.device_id == "ESP32CAM-CHILI-01").first()
+            area = db.query(GreenhouseArea).filter(GreenhouseArea.area_id == "area-lettuce-01").first()
+            device = db.query(Device).filter(Device.device_id == "ESP32CAM-LETTUCE-01").first()
+            sensor_dev = db.query(Device).filter(
+                Device.greenhouse_id == "garden-outdoor-01",
+                Device.area_id == "area-lettuce-01",
+                Device.device_type == "SENSOR_NODE",
+                Device.deleted_at.is_(None),
+            ).first()
             self.assertIsNotNone(garden)
             self.assertIsNotNone(area)
+            self.assertIsNotNone(sensor_dev)
+
+            future_base = datetime.now(timezone.utc) + timedelta(minutes=5)
+            for idx, hum in enumerate((88.5, 89.9)):
+                sid = f"test-mm-{uuid.uuid4().hex[:10]}"
+                db.add(SensorLog(
+                    log_id=sid,
+                    device_id=sensor_dev.device_id,
+                    timestamp=future_base + timedelta(seconds=idx * 10),
+                    temperature=25.5,
+                    humidity=hum,
+                    light_level=3300.0,
+                ))
+                created_sensor_ids.append(sid)
+            db.commit()
 
             res = run_camera_diagnosis(
                 db=db,
@@ -140,7 +164,9 @@ class TestCameraPipelineIntegration(unittest.TestCase):
                 db.query(Notification).filter(Notification.camera_log_id == created_log_id).delete(synchronize_session=False)
                 db.query(Recommendation).filter(Recommendation.camera_log_id == created_log_id).delete(synchronize_session=False)
                 db.query(CameraLog).filter(CameraLog.log_id == created_log_id).delete(synchronize_session=False)
-                db.commit()
+            if created_sensor_ids:
+                db.query(SensorLog).filter(SensorLog.log_id.in_(created_sensor_ids)).delete(synchronize_session=False)
+            db.commit()
             if saved_filename:
                 (UPLOAD_DIR / saved_filename).unlink(missing_ok=True)
             db.close()

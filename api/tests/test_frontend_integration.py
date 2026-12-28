@@ -253,7 +253,7 @@ class TestFrontendE2EWorkflow(unittest.TestCase):
         # Find actual camera device in the garden
         devs_resp = self.client.get("/api/devices", headers=self.headers)
         cam_devs = [d for d in devs_resp.json() if d.get("device_type") in ("CAMERA", "CAMERA_NODE")]
-        cam_id = cam_devs[0]["device_id"] if cam_devs else "ESP32CAM-CHILI-01"
+        cam_id = cam_devs[0]["device_id"] if cam_devs else "ESP32CAM-LETTUCE-01"
 
         # 1. Trigger capture command (MQTT)
         trigger_resp = self.client.post(

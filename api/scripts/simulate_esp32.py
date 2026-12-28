@@ -23,7 +23,7 @@ try:
     while True:
         # Tạo dữ liệu ngẫu nhiên mô phỏng cảm biến ngoài trời (DHT22 + Quang trở LDR)
         payload = {
-            "device_id": "NODEMCU-CHILI-01",
+            "device_id": "NODEMCU-LETTUCE-01",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "device_token": DEVICE_INGEST_TOKEN,
             "temperature": round(random.uniform(25.0, 32.0), 1),

@@ -1,11 +1,11 @@
-"""Idempotent seed for the Outdoor Garden (Chili & Lettuce) 11-table schema.
+"""Idempotent seed for the Outdoor Garden (Lettuce) 11-table schema.
 
 Populates:
 - Demo farmer account (demo@smartgreenhouse.local / Demo@12345678, preserved if existing)
-- Standard outdoor crop presets for Cây ớt and Cây xà lách
-- 1 outdoor garden with 2 planting areas (Chili & Lettuce)
+- Standard outdoor crop presets for Cây xà lách
+- 1 outdoor garden with 1 planting area (Cây xà lách)
 - NodeMCU v2.0.0, ESP32-CAM, and Pump actuator devices
-- 48 hours of DHT22 + LDR light sensor logs (including a recent fungal-risk window)
+- 48 hours of DHT22 + LDR light sensor logs
 - Pump actuator_states + actuator_logs
 - Sample multimodal camera_logs, recommendations, and notifications
 """
@@ -62,51 +62,6 @@ def seed_outdoor_garden() -> dict[str, int]:
 
     crops_data = [
         {
-            "crop_stage_id": "crop-chili-seedling",
-            "crop_name": "Cây ớt",
-            "growth_stage": "SEEDLING",
-            "environment_type": "OUTDOOR",
-            "min_temp": 22.0,
-            "max_temp": 30.0,
-            "min_humidity": 60.0,
-            "max_humidity": 80.0,
-            "min_light": 12000.0,
-            "max_light": 35000.0,
-            "fungal_humidity_threshold": 85.0,
-            "fungal_light_threshold": 8000.0,
-            "fungal_duration_minutes": 60,
-        },
-        {
-            "crop_stage_id": "crop-chili-vegetative",
-            "crop_name": "Cây ớt",
-            "growth_stage": "VEGETATIVE",
-            "environment_type": "OUTDOOR",
-            "min_temp": 22.0,
-            "max_temp": 33.0,
-            "min_humidity": 55.0,
-            "max_humidity": 80.0,
-            "min_light": 18000.0,
-            "max_light": 55000.0,
-            "fungal_humidity_threshold": 85.0,
-            "fungal_light_threshold": 10000.0,
-            "fungal_duration_minutes": 60,
-        },
-        {
-            "crop_stage_id": "crop-chili-fruiting",
-            "crop_name": "Cây ớt",
-            "growth_stage": "FRUITING",
-            "environment_type": "OUTDOOR",
-            "min_temp": 20.0,
-            "max_temp": 32.0,
-            "min_humidity": 50.0,
-            "max_humidity": 75.0,
-            "min_light": 20000.0,
-            "max_light": 60000.0,
-            "fungal_humidity_threshold": 85.0,
-            "fungal_light_threshold": 10000.0,
-            "fungal_duration_minutes": 60,
-        },
-        {
             "crop_stage_id": "crop-lettuce-seedling",
             "crop_name": "Cây xà lách",
             "growth_stage": "SEEDLING",
@@ -154,22 +109,9 @@ def seed_outdoor_garden() -> dict[str, int]:
     ]
 
     garden_id = "garden-outdoor-01"
-    chili_area_id = "area-chili-01"
     lettuce_area_id = "area-lettuce-01"
 
     devices_data = [
-        {
-            "device_id": "NODEMCU-CHILI-01",
-            "greenhouse_id": garden_id,
-            "area_id": chili_area_id,
-            "device_type": "SENSOR_NODE",
-            "hardware_model": "NodeMCU v2.0.0 (DHT22 + Quang trở LDR)",
-            "is_online": True,
-            "battery_level": 92,
-            "send_interval": 30,
-            "last_updated": anchor,
-            "status": "ACTIVE",
-        },
         {
             "device_id": "NODEMCU-LETTUCE-01",
             "greenhouse_id": garden_id,
@@ -180,18 +122,6 @@ def seed_outdoor_garden() -> dict[str, int]:
             "battery_level": 88,
             "send_interval": 30,
             "last_updated": anchor,
-            "status": "ACTIVE",
-        },
-        {
-            "device_id": "ESP32CAM-CHILI-01",
-            "greenhouse_id": garden_id,
-            "area_id": chili_area_id,
-            "device_type": "CAMERA_NODE",
-            "hardware_model": "ESP32-CAM AI-Thinker",
-            "is_online": True,
-            "battery_level": 85,
-            "send_interval": 1800,
-            "last_updated": anchor - timedelta(minutes=15),
             "status": "ACTIVE",
         },
         {
@@ -221,30 +151,11 @@ def seed_outdoor_garden() -> dict[str, int]:
     ]
 
     sensor_rows = []
-    # 48 hours at 30-minute intervals = 96 readings per sensor node
+    # 48 hours at 30-minute intervals = 96 readings for lettuce sensor node
     for idx in range(96):
         ts = anchor - timedelta(minutes=30 * (95 - idx))
         local_hour = (ts.hour + 7) % 24
         daylight = max(0.0, math.sin((local_hour - 6) * math.pi / 12)) if 6 <= local_hour <= 18 else 0.0
-
-        # Chili node: last 4 samples simulate prolonged high humidity (>85%) + low light (fungal risk)
-        if idx >= 92:
-            chili_temp = round(25.2 + (idx - 92) * 0.1, 1)
-            chili_hum = round(87.5 + (idx - 92) * 0.8, 1)
-            chili_light = round(4200.0 - (idx - 92) * 300.0, 1)
-        else:
-            chili_temp = round(26.5 + 4.5 * daylight + 0.5 * math.sin(idx / 5), 1)
-            chili_hum = round(76.0 - 16.0 * daylight + 2.0 * math.cos(idx / 4), 1)
-            chili_light = round(1200.0 + 36000.0 * daylight, 1)
-
-        sensor_rows.append({
-            "log_id": f"seed-chili-log-{idx:03d}",
-            "device_id": "NODEMCU-CHILI-01",
-            "timestamp": ts,
-            "temperature": chili_temp,
-            "humidity": chili_hum,
-            "light_level": chili_light,
-        })
 
         # Lettuce node: healthy outdoor conditions
         lettuce_temp = round(21.5 + 3.8 * daylight + 0.4 * math.cos(idx / 6), 1)
@@ -259,52 +170,9 @@ def seed_outdoor_garden() -> dict[str, int]:
             "light_level": lettuce_light,
         })
 
-    spot_image = _find_sample_image("unhealthy/leaf spot")
     healthy_image = _find_sample_image("healthy")
 
     camera_rows = [
-        {
-            "log_id": "seed-cam-chili-01",
-            "device_id": "ESP32CAM-CHILI-01",
-            "greenhouse_id": garden_id,
-            "area_id": chili_area_id,
-            "sensor_log_id": "seed-chili-log-095",
-            "image_url": spot_image,
-            "timestamp": anchor - timedelta(minutes=10),
-            "trigger_type": "ENV_ALERT",
-            "cnn_diagnosis": "leaf spot",
-            "cnn_confidence": 0.81,
-            "cnn_scores": {
-                "leaf spot": 0.81,
-                "yellowish": 0.11,
-                "leaf curl": 0.04,
-                "whitefly": 0.02,
-                "healthy": 0.02,
-            },
-            "ai_diagnosis": "Nấm đốm lá (Leaf Spot)",
-            "confidence_score": 0.93,
-            "multimodal_reason": (
-                "Ảnh ESP32-cam phát hiện dấu hiệu nấm đốm lá (CNN 81%). Đối chiếu DHT22 cho thấy "
-                "độ ẩm không khí đạt 89.9% (>85% kéo dài 90 phút) kèm ánh sáng yếu (3,300 Lux) "
-                "→ tăng độ tin cậy chẩn đoán nấm bệnh lên 93%."
-            ),
-            "recommended_action": (
-                "Cắt tỉa lá bị đốm nặng trên Cây ớt, tạm ngưng bơm tưới nước vào chiều tối "
-                "để giảm độ ẩm bề mặt lá và theo dõi lại sau 24 giờ."
-            ),
-            "temperature_at_capture": 25.5,
-            "humidity_at_capture": 89.9,
-            "light_at_capture": 3300.0,
-            "env_window_summary": {
-                "window_minutes": 90,
-                "avg_humidity": 88.7,
-                "avg_light": 3750.0,
-                "high_humidity_minutes": 90,
-                "low_light_detected": True,
-            },
-            "model_version": "chili_cnn_v1+multimodal_v1",
-            "status": "NEW",
-        },
         {
             "log_id": "seed-cam-lettuce-01",
             "device_id": "ESP32CAM-LETTUCE-01",
@@ -354,9 +222,12 @@ def seed_outdoor_garden() -> dict[str, int]:
             "control_mode": "AUTO",
             "is_on": False,
             "auto_rules": {
-                "turn_on_temp_above": 33.0,
-                "turn_on_humidity_below": 50.0,
-                "turn_off_humidity_above": 75.0,
+                "soil_dry_start_pct": 40.0,
+                "soil_target_stop_pct": 70.0,
+                "soil_critical_pct": 15.0,
+                "max_temp_pause_c": 35.0,
+                "min_temp_pause_c": 15.0,
+                "max_air_hum_pause_pct": 85.0,
             },
             "last_changed_by": "AUTO_RULE",
             "updated_at": anchor - timedelta(minutes=15),
@@ -370,7 +241,7 @@ def seed_outdoor_garden() -> dict[str, int]:
             "user_id": None,
             "action": "TURN_OFF",
             "trigger_source": "AUTO_RULE",
-            "reason": "Độ ẩm khu Cây ớt vượt 85% kéo dài — giữ Bơm nước ở trạng thái tắt để hạn chế nấm bệnh.",
+            "reason": "Độ ẩm khu Cây xà lách vượt 85% kéo dài — giữ Bơm nước ở trạng thái tắt để hạn chế nấm bệnh.",
             "ack_status": "ACK",
             "created_at": anchor - timedelta(minutes=12),
         },
@@ -386,56 +257,9 @@ def seed_outdoor_garden() -> dict[str, int]:
         },
     ]
 
-    recommendations_data = [
-        {
-            "rec_id": "seed-rec-chili-01",
-            "device_id": "NODEMCU-CHILI-01",
-            "area_id": chili_area_id,
-            "camera_log_id": "seed-cam-chili-01",
-            "source_type": "MULTIMODAL",
-            "created_at": anchor - timedelta(minutes=9),
-            "condition_diagnosis": "Nấm đốm lá (Leaf Spot) — Xác nhận đa phương thức 93%",
-            "fertilizer_action": "Tỉa lá bệnh, tạm ngưng bơm tưới nước và giữ tán lá thoáng ráo tự nhiên.",
-            "dosage": 0.0,
-            "action_note": "Độ ẩm không khí > 85% kéo dài kết hợp ánh sáng yếu tại khu Cây ớt ngoài trời.",
-            "status": "PENDING",
-        }
-    ]
+    recommendations_data = []
 
-    notifications_data = [
-        {
-            "notification_id": "seed-notif-01",
-            "user_id": DEMO_USER_ID,
-            "greenhouse_id": garden_id,
-            "area_id": chili_area_id,
-            "device_id": "ESP32CAM-CHILI-01",
-            "recommendation_id": "seed-rec-chili-01",
-            "camera_log_id": "seed-cam-chili-01",
-            "category": "DISEASE_ALERT",
-            "severity": "CRITICAL",
-            "title": "Cảnh báo Nấm đốm lá tại Khu trồng Cây ớt (93%)",
-            "message": "ESP32-cam phát hiện đốm lá kết hợp độ ẩm DHT22 89.9% và ánh sáng yếu 3,300 Lux.",
-            "status": "UNREAD",
-            "created_at": anchor - timedelta(minutes=9),
-            "read_at": None,
-        },
-        {
-            "notification_id": "seed-notif-02",
-            "user_id": DEMO_USER_ID,
-            "greenhouse_id": garden_id,
-            "area_id": chili_area_id,
-            "device_id": "NODEMCU-CHILI-01",
-            "recommendation_id": None,
-            "camera_log_id": "seed-cam-chili-01",
-            "category": "ENV_ALERT",
-            "severity": "WARNING",
-            "title": "Độ ẩm cao >85% kéo dài — Đã tự động kích hoạt ESP32-cam",
-            "message": "NodeMCU v2.0.0 ghi nhận độ ẩm 89.9% kéo dài 90 phút; hệ thống giữ Bơm nước tắt và chụp ảnh kiểm tra.",
-            "status": "UNREAD",
-            "created_at": anchor - timedelta(minutes=12),
-            "read_at": None,
-        },
-    ]
+    notifications_data = []
 
     with engine.begin() as conn:
         # 1. User
@@ -463,9 +287,9 @@ def seed_outdoor_garden() -> dict[str, int]:
             insert(Greenhouse.__table__).values(
                 greenhouse_id=garden_id,
                 user_id=actual_user_id,
-                crop_stage_id="crop-chili-vegetative",
-                name="Khu vườn ngoài trời — Ớt & Xà lách",
-                area_sqm=45.0,
+                crop_stage_id="crop-lettuce-vegetative",
+                name="Khu vườn ngoài trời — Cây xà lách",
+                area_sqm=20.0,
                 location="Khu vườn ngoài trời (Đà Nẵng)",
                 environment_type="OUTDOOR",
                 created_at=anchor - timedelta(days=14),
@@ -473,18 +297,9 @@ def seed_outdoor_garden() -> dict[str, int]:
             ).on_conflict_do_nothing()
         )
 
-        # 4. Areas (Chili & Lettuce)
+        # 4. Area (Lettuce)
         conn.execute(
             insert(GreenhouseArea.__table__).values([
-                {
-                    "area_id": chili_area_id,
-                    "greenhouse_id": garden_id,
-                    "crop_stage_id": "crop-chili-vegetative",
-                    "name": "Khu trồng Cây ớt ngoài trời",
-                    "area_sqm": 25.0,
-                    "created_at": anchor - timedelta(days=14),
-                    "updated_at": anchor,
-                },
                 {
                     "area_id": lettuce_area_id,
                     "greenhouse_id": garden_id,
@@ -513,13 +328,14 @@ def seed_outdoor_garden() -> dict[str, int]:
                 log["user_id"] = actual_user_id
         conn.execute(insert(ActuatorLog.__table__).values(actuator_logs_data).on_conflict_do_nothing())
 
-        # 9. Recommendations
-        conn.execute(insert(Recommendation.__table__).values(recommendations_data).on_conflict_do_nothing())
+        # 9. Recommendations & 10. Notifications (optional seed lists)
+        if recommendations_data:
+            conn.execute(insert(Recommendation.__table__).values(recommendations_data).on_conflict_do_nothing())
 
-        # 10. Notifications
-        for n in notifications_data:
-            n["user_id"] = actual_user_id
-        conn.execute(insert(Notification.__table__).values(notifications_data).on_conflict_do_nothing())
+        if notifications_data:
+            for n in notifications_data:
+                n["user_id"] = actual_user_id
+            conn.execute(insert(Notification.__table__).values(notifications_data).on_conflict_do_nothing())
 
         # Collect row counts across all 11 tables
         tables = (

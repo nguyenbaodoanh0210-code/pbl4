@@ -17,6 +17,7 @@ import {
   formatRelativeTime,
   gardenSensorDevices,
   getPeriodLogs,
+  isSensorStale,
   latestReading,
   state,
 } from '../models/store.js';
@@ -43,8 +44,19 @@ export function renderHistoryView() {
     .map(Number);
   const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const area = areaForDevice(sensor);
-  const { pump, logs: pumpLogs } = currentPumpData(garden?.greenhouse_id);
+  const { pump, logs: pumpLogs, deviceStatus } = currentPumpData(garden?.greenhouse_id);
   const completedSessions = pumpLogs.filter((l) => l.action === 'WATERING_DONE').length;
+  const latestVal = rows.length ? rows.at(-1)[metricKey] : null;
+  const latestValid = latestVal != null && Number.isFinite(Number(latestVal));
+  const noSensorHardware = metricKey === 'light_level' && values.length === 0;
+  const lockedError = Boolean(deviceStatus?.lockedError ?? deviceStatus?.locked_error);
+  const stale = isSensorStale(sensor, latest);
+  const devPillLabel = !sensor.is_online
+    ? 'Ngoại tuyến'
+    : stale
+      ? 'Mất tín hiệu / Dữ liệu cũ'
+      : 'Đang trực tuyến';
+  const devPillVariant = !sensor.is_online ? 'offline' : stale ? 'pending' : '';
 
   return (
     '<div class="history-layout">' +
@@ -65,20 +77,25 @@ export function renderHistoryView() {
         '<button type="button" class="chip ' + (state.metric === x[0] ? 'selected' : '') + '" data-metric="' + x[0] + '">' + esc(x[1]) + '</button>'
     ).join('') +
     '</div>' +
-    (rows.length
-      ? '<div class="card chart-card">' +
-        '<div class="card-title">' + esc(metricLabel) + ' <span class="tiny">· ' + esc(sensorCaption) + '</span></div>' +
-        '<div class="tiny">' + formatDate(rows[0].timestamp) + ' — ' + formatDate(rows.at(-1).timestamp) + '</div>' +
-        drawTrendChart(rows, metricDef) +
-        '<div class="row"><span>Số đo mới nhất</span><strong>' + fmt(rows.at(-1)[metricKey], decimals) + ' ' + esc(metricUnit) + '</strong></div>' +
-        '</div>'
-      : '<div class="card empty empty-state">Chưa có lịch sử quan trắc trong khoảng thời gian này.</div>') +
+    (noSensorHardware
+      ? '<div class="card empty empty-state">Chưa lắp cảm biến ánh sáng cho thiết bị này.</div>'
+      : rows.length
+        ? '<div class="card chart-card">' +
+          '<div class="card-title">' + esc(metricLabel) + ' <span class="tiny">· ' + esc(sensorCaption) + '</span></div>' +
+          '<div class="tiny">' + formatDate(rows[0].timestamp) + ' — ' + formatDate(rows.at(-1).timestamp) + '</div>' +
+          drawTrendChart(rows, metricDef) +
+          '<div class="row"><span>Số đo mới nhất</span><strong>' +
+          (latestValid ? fmt(latestVal, decimals) + ' ' + esc(metricUnit) : '— (Lỗi cảm biến)') +
+          '</strong></div>' +
+          '</div>'
+        : '<div class="card empty empty-state">Chưa có lịch sử quan trắc trong khoảng thời gian này.</div>') +
 
     '<div class="section-heading"><h2>Lịch sử tưới nước &amp; điều khiển bơm</h2><span>' + completedSessions + ' phiên tưới · ' + pumpLogs.length + ' sự kiện</span></div>' +
     '<section class="card history-pump-card">' +
     '<div class="history-pump-head">' +
-    '<div><div class="tag">ĐỒNG BỘ MQTT · TOPIC HISTORY &amp; STATUS</div><div class="card-title">Nhật ký máy bơm ESP32-S3</div></div>' +
+    '<div><div class="tag">ĐỒNG BỘ FIREBASE RTDB · HISTORY &amp; STATUS</div><div class="card-title">Nhật ký máy bơm ESP32-S3</div></div>' +
     '<div class="history-pump-pills">' +
+    (lockedError ? pill('Đang khóa lỗi', 'error') : '') +
     pill(pump?.control_mode === 'MANUAL' ? 'Thủ công' : 'Tự động', pump?.control_mode === 'MANUAL' ? 'pending' : '') +
     pill(pump?.is_on ? 'Đang tưới' : 'Đang tắt', pump?.is_on ? '' : 'offline') +
     '</div>' +
@@ -102,7 +119,7 @@ export function renderHistoryView() {
     '</select></div>' +
     '<p class="tiny">' + esc(garden?.name) + (area ? ' · ' + esc(area.name) : '') + '</p>' +
     '<div class="history-status-row">' +
-    pill(sensor.is_online ? 'Đang trực tuyến' : 'Ngoại tuyến', sensor.is_online ? '' : 'offline') +
+    pill(devPillLabel, devPillVariant) +
     '<span class="tiny">' + esc(formatRelativeTime(latest?.timestamp || sensor.last_updated)) + '</span>' +
     '</div>' +
     '</section>' +

@@ -1,4 +1,4 @@
-"""Outdoor Garden, Planting Areas (Chili/Lettuce), and Crops controller."""
+"""Outdoor Garden, Planting Areas (Lettuce), and Crops controller."""
 
 from datetime import datetime, timezone
 import uuid
