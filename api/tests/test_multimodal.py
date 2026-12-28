@@ -108,6 +108,27 @@ class TestMultimodalFusion(unittest.TestCase):
         self.assertTrue(res_ok["is_healthy"])
         self.assertIn("xà lách", res_ok["final_diagnosis"].lower())
 
+        cnn_dm = {"class_name": "lettuce_downy_mildew", "scores": {"lettuce_downy_mildew": 0.80, "lettuce_healthy": 0.20}}
+        res_dm = fuse_multimodal_diagnosis(cnn_dm, env_snapshot, [env_snapshot, env_snapshot], crop)
+        self.assertIn("sương mai", res_dm["final_diagnosis"].lower())
+        self.assertAlmostEqual(res_dm["multimodal_confidence"], 0.92, places=2)
+
+        cnn_viral = {"class_name": "lettuce_viral", "scores": {"lettuce_viral": 0.78, "lettuce_healthy": 0.22}}
+        res_viral = fuse_multimodal_diagnosis(cnn_viral, {"temperature": 35.0, "humidity": 48.0, "light_level": 30000.0}, [], {"crop_name": "Cây xà lách", "max_temp": 26.0, "min_humidity": 55.0})
+        self.assertIn("virus", res_viral["final_diagnosis"].lower())
+        self.assertAlmostEqual(res_viral["multimodal_confidence"], 0.87, places=2)
+
+        for cls_key, kw in [
+            ("lettuce_bacterial", "vi khuẩn"),
+            ("lettuce_powdery_mildew", "phấn trắng"),
+            ("lettuce_septoria_blight", "septoria"),
+            ("lettuce_wilt_blight", "cháy mép"),
+        ]:
+            res = fuse_multimodal_diagnosis({"class_name": cls_key, "scores": {cls_key: 0.81}}, env_snapshot, [env_snapshot], crop)
+            self.assertIn(kw, res["final_diagnosis"].lower())
+            self.assertFalse(res["is_healthy"])
+            self.assertTrue(res["has_leaf"])
+
     def test_path_traversal_is_blocked(self):
         with self.assertRaises(HTTPException) as ctx:
             resolve_uploaded_filename("../.env")

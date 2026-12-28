@@ -1,10 +1,13 @@
-"""Audit chili + lettuce + no_leaf images and build a reproducible 8-class manifest.
+"""Audit chili + 7 lettuce classes (Kaggle + PlantWild + Roboflow) + no_leaf and build a leak-free 13-class manifest.
 
-Combines:
-- 5 Chili classes: chili_healthy, chili_leaf_curl, chili_leaf_spot, chili_whitefly, chili_yellowish
-- 2 Lettuce classes: lettuce_healthy, lettuce_unhealthy (aggregates 6 small unhealthy lettuce subfolders
-  so every class has >= 70 clean independent images and avoids tiny 1-2 image test splits)
-- 1 Negative class: no_leaf (PlantVillage Background_without_leaves)
+13 Classes:
+- 5 Chili classes:
+    chili_healthy, chili_leaf_curl, chili_leaf_spot, chili_whitefly, chili_yellowish
+- 7 Lettuce classes (every single disease separated):
+    lettuce_healthy, lettuce_bacterial, lettuce_downy_mildew, lettuce_powdery_mildew,
+    lettuce_septoria_blight, lettuce_viral, lettuce_wilt_blight
+- 1 Negative class:
+    no_leaf (PlantVillage Background_without_leaves)
 
 Deduplication (RGB pixel SHA-256 + 64-bit DCT perceptual hash, Hamming <= 4) runs BEFORE splitting,
 quarantining any cross-class conflicts and guaranteeing 0% leakage across train/val/test.
@@ -32,7 +35,12 @@ LABELS = [
     "chili_whitefly",
     "chili_yellowish",
     "lettuce_healthy",
-    "lettuce_unhealthy",
+    "lettuce_bacterial",
+    "lettuce_downy_mildew",
+    "lettuce_powdery_mildew",
+    "lettuce_septoria_blight",
+    "lettuce_viral",
+    "lettuce_wilt_blight",
     "no_leaf",
 ]
 
@@ -42,6 +50,15 @@ CHILI_MAP = {
     "leaf spot": "chili_leaf_spot",
     "whitefly": "chili_whitefly",
     "yellowish": "chili_yellowish",
+}
+
+LETTUCE_UNHEALTHY_MAP = {
+    "Bacterial": "lettuce_bacterial",
+    "Downy_mildew_on_lettuce": "lettuce_downy_mildew",
+    "Powdery_mildew_on_lettuce": "lettuce_powdery_mildew",
+    "Septoria_blight_on_lettuce": "lettuce_septoria_blight",
+    "Viral": "lettuce_viral",
+    "Wilt_and_leaf_blight_on_lettuce": "lettuce_wilt_blight",
 }
 
 
@@ -119,15 +136,23 @@ def assign_splits(rows: list[dict], seed: int = 42) -> list[dict]:
     return result
 
 
+def infer_lettuce_source(filename: str) -> str:
+    if filename.startswith("plantwild_"):
+        return "plantwild_lettuce"
+    if filename.startswith("rf_"):
+        return "roboflow_lettuce"
+    return "kaggle_lettuce"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chili-dir", type=Path, default=ROOT / "data/chili_plant_disease")
     parser.add_argument("--lettuce-dir", type=Path, default=ROOT / "data/lettuce_plant_disease")
     parser.add_argument("--background-dir", type=Path, default=ROOT / "data/vision_external/prepared/backgrounds")
     parser.add_argument("--archive", type=Path, default=ROOT / "data/vision_external/plantvillage-original.zip")
-    parser.add_argument("--output", type=Path, default=ROOT / "data/vision_external/prepared_multicrop")
-    parser.add_argument("--max-lettuce-healthy", type=int, default=150)
-    parser.add_argument("--max-negatives", type=int, default=300)
+    parser.add_argument("--output", type=Path, default=ROOT / "data/vision_external/prepared_multicrop_13class")
+    parser.add_argument("--max-per-lettuce-class", type=int, default=180)
+    parser.add_argument("--max-negatives", type=int, default=250)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -153,16 +178,20 @@ def main() -> None:
                 raise ValueError(f"Unexpected chili class folder: {path}")
             candidates.append((path, CHILI_MAP[raw_cls], "local_chili", raw_cls))
 
-    # 2. Lettuce 2 classes (Healthy + aggregated Unhealthy across 6 subtypes)
+    # 2. Lettuce 7 classes (each disease separate)
     for path in sorted(args.lettuce_dir.rglob("*")):
         if path.suffix.lower() in {".jpg", ".jpeg", ".png"}:
             rel = path.relative_to(args.lettuce_dir)
             top = rel.parts[0].lower()
+            origin = infer_lettuce_source(path.name)
             if top == "healthy":
-                candidates.append((path, "lettuce_healthy", "local_lettuce", "Healthy"))
+                candidates.append((path, "lettuce_healthy", origin, "Healthy"))
             elif top == "unhealthy":
-                subtype = rel.parts[1] if len(rel.parts) > 2 else "Unhealthy"
-                candidates.append((path, "lettuce_unhealthy", "local_lettuce", subtype))
+                subtype = rel.parts[1]
+                mapped = LETTUCE_UNHEALTHY_MAP.get(subtype)
+                if not mapped:
+                    raise ValueError(f"Unexpected lettuce unhealthy folder: {path}")
+                candidates.append((path, mapped, origin, subtype))
             else:
                 raise ValueError(f"Unexpected lettuce folder: {path}")
 
@@ -191,27 +220,25 @@ def main() -> None:
     print("Running SHA-256 + DCT pHash deduplication...", flush=True)
     kept, conflicts, duplicates = deduplicate(records, distance=4)
 
-    # Balance majority classes (lettuce_healthy and no_leaf) deterministically AFTER deduplication
-    rng_let = random.Random(args.seed)
-    let_healthy = sorted((r for r in kept if r["label"] == "lettuce_healthy"), key=lambda r: r["sha256"])
-    rng_let.shuffle(let_healthy)
-
-    rng_neg = random.Random(args.seed)
-    negatives = sorted((r for r in kept if r["label"] == "no_leaf"), key=lambda r: r["sha256"])
-    rng_neg.shuffle(negatives)
-
-    others = [r for r in kept if r["label"] not in {"lettuce_healthy", "no_leaf"}]
-    balanced = others + let_healthy[: args.max_lettuce_healthy] + negatives[: args.max_negatives]
+    # Cap large classes deterministically AFTER deduplication for clean class balance
+    balanced = []
+    for label in LABELS:
+        cls_rows = sorted((r for r in kept if r["label"] == label), key=lambda r: r["sha256"])
+        rng = random.Random(args.seed)
+        rng.shuffle(cls_rows)
+        if label == "no_leaf":
+            balanced.extend(cls_rows[: args.max_negatives])
+        elif label.startswith("lettuce_"):
+            balanced.extend(cls_rows[: args.max_per_lettuce_class])
+        else:
+            balanced.extend(cls_rows)
 
     rows = assign_splits(balanced, seed=args.seed)
-
-    lettuce_unhealthy_subtypes = dict(
-        Counter(r["subtype"] for r in rows if r["label"] == "lettuce_unhealthy")
-    )
+    source_breakdown = dict(Counter(r["source"] for r in rows))
 
     report = {
         "seed": args.seed,
-        "task_name": "smartgarden_multicrop_8class",
+        "task_name": "smartgarden_multicrop_13class",
         "class_names": LABELS,
         "raw_counts": dict(Counter(r["label"] for r in records)),
         "after_dedup_counts": dict(Counter(r["label"] for r in kept)),
@@ -220,13 +247,13 @@ def main() -> None:
             s: dict(Counter(r["label"] for r in rows if r["split"] == s))
             for s in ("train", "val", "test")
         },
-        "lettuce_unhealthy_subtypes_selected": lettuce_unhealthy_subtypes,
+        "source_breakdown": source_breakdown,
         "invalid_count": len(invalid),
         "conflicting_group_count": len(conflicts),
         "duplicate_group_count": len(duplicates),
         "deduplication": "RGB pixel SHA-256 + 64-bit DCT perceptual hash Hamming <= 4 before splitting",
         "caps": {
-            "max_lettuce_healthy": args.max_lettuce_healthy,
+            "max_per_lettuce_class": args.max_per_lettuce_class,
             "max_negatives": args.max_negatives,
         },
     }
@@ -240,7 +267,6 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    # Save contact sheets for quick visual verification of all 8 classes
     for label in LABELS:
         sample = [r for r in rows if r["label"] == label][:24]
         sheet = Image.new("RGB", (6 * 150, 4 * 170), "white")

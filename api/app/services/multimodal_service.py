@@ -137,6 +137,90 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
         "action_chili": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
         "action_lettuce": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
     },
+    "lettuce_bacterial": {
+        "label_vi": "Bệnh đốm vi khuẩn xà lách (Bacterial)",
+        "profile": "bacterial",
+        "action_chili": (
+            "Cắt bỏ lá xà lách có vết đốm sũng nước màu nâu đen, tránh tưới phun làm bắn giọt nước giữa các cây, "
+            "vệ sinh dụng cụ cắt tỉa và theo dõi trực tiếp độ lan rộng."
+        ),
+        "action_lettuce": (
+            "Cắt bỏ lá xà lách có vết đốm sũng nước màu nâu đen, tránh tưới phun làm bắn giọt nước giữa các cây, "
+            "vệ sinh dụng cụ cắt tỉa và theo dõi trực tiếp độ lan rộng."
+        ),
+    },
+    "lettuce_downy_mildew": {
+        "label_vi": "Bệnh sương mai xà lách (Downy Mildew)",
+        "profile": "fungal",
+        "action_chili": (
+            "Loại bỏ ngay các lá xà lách có đốm vàng góc cạnh hoặc mốc trắng mặt dưới; "
+            "ngưng hoàn toàn tưới phun lên tán lá vào chiều tối, giữ luống thoáng gió và xử lý phòng nấm sinh học."
+        ),
+        "action_lettuce": (
+            "Loại bỏ ngay các lá xà lách có đốm vàng góc cạnh hoặc mốc trắng mặt dưới; "
+            "ngưng hoàn toàn tưới phun lên tán lá vào chiều tối, giữ luống thoáng gió và xử lý phòng nấm sinh học."
+        ),
+    },
+    "lettuce_powdery_mildew": {
+        "label_vi": "Bệnh phấn trắng xà lách (Powdery Mildew)",
+        "profile": "fungal",
+        "action_chili": (
+            "Tỉa bỏ lá xà lách phủ lớp phấn trắng, tăng thông thoáng và ánh nắng buổi sáng cho luống trồng, "
+            "tưới vào gốc thay vì tưới lên tán lá và theo dõi lại sau 24 giờ."
+        ),
+        "action_lettuce": (
+            "Tỉa bỏ lá xà lách phủ lớp phấn trắng, tăng thông thoáng và ánh nắng buổi sáng cho luống trồng, "
+            "tưới vào gốc thay vì tưới lên tán lá và theo dõi lại sau 24 giờ."
+        ),
+    },
+    "lettuce_septoria_blight": {
+        "label_vi": "Bệnh đốm lá Septoria xà lách (Septoria Blight)",
+        "profile": "fungal",
+        "action_chili": (
+            "Ngắt bỏ các lá xà lách có đốm nâu nhỏ lan rộng, tạm ngưng tưới buổi chiều tối để giữ bề mặt lá khô ráo "
+            "và vệ sinh tàn dư lá rụng quanh luống trồng."
+        ),
+        "action_lettuce": (
+            "Ngắt bỏ các lá xà lách có đốm nâu nhỏ lan rộng, tạm ngưng tưới buổi chiều tối để giữ bề mặt lá khô ráo "
+            "và vệ sinh tàn dư lá rụng quanh luống trồng."
+        ),
+    },
+    "lettuce_viral": {
+        "label_vi": "Bệnh virus khảm lá xà lách (Viral / Mosaic)",
+        "profile": "heat_pest",
+        "action_chili": (
+            "Kiểm tra rệp muội và côn trùng chích hút ở mặt dưới lá xà lách (tác nhân truyền virus), "
+            "đặt bẫy dính vàng quanh luống và nhổ bỏ cây nhiễm nặng để tránh lây lan cả luống."
+        ),
+        "action_lettuce": (
+            "Kiểm tra rệp muội và côn trùng chích hút ở mặt dưới lá xà lách (tác nhân truyền virus), "
+            "đặt bẫy dính vàng quanh luống và nhổ bỏ cây nhiễm nặng để tránh lây lan cả luống."
+        ),
+    },
+    "lettuce_wilt_blight": {
+        "label_vi": "Bệnh cháy mép / héo rũ lá xà lách (TipBurn & Wilt)",
+        "profile": "yellowish",
+        "action_chili": (
+            "Kiểm tra độ ẩm đất và chế độ tưới đều cho luống xà lách (tránh sốc khô-ẩm gây cháy mép TipBurn), "
+            "che nắng gắt buổi trưa và loại bỏ lá héo rũ để phòng nấm thứ cấp."
+        ),
+        "action_lettuce": (
+            "Kiểm tra độ ẩm đất và chế độ tưới đều cho luống xà lách (tránh sốc khô-ẩm gây cháy mép TipBurn), "
+            "che nắng gắt buổi trưa và loại bỏ lá héo rũ để phòng nấm thứ cấp."
+        ),
+    },
+    "lettuce_leaf_blight": {
+        "label_vi": "Bệnh đốm / phấn trắng / cháy lá xà lách",
+        "profile": "fungal",
+        "action_chili": (
+            "Cắt tỉa bỏ lá xà lách bị đốm nâu, phấn trắng hoặc cháy mép lá; "
+            "giảm ẩm mặt lá, kiểm tra thoát nước luống trồng và theo dõi sát dấu hiệu lan rộng do vi khuẩn/nấm."
+        ),
+        "action_lettuce": (
+            "Cắt tỉa bỏ lá xà lách bị đốm nâu, phấn trắng hoặc cháy mép lá; "
+            "giảm ẩm mặt lá, kiểm tra thoát nước luống trồng và theo dõi sát dấu hiệu lan rộng do vi khuẩn/nấm."
+        ),
+    },
     "lettuce_unhealthy": {
         "label_vi": "Bệnh lá xà lách (Nấm/Cháy lá/Vi khuẩn)",
         "profile": "fungal",
