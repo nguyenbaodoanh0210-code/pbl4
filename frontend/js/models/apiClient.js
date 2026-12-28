@@ -14,7 +14,7 @@ export async function apiRequest(path, opts = {}) {
     ...(state.token ? { Authorization: 'Bearer ' + state.token } : {}),
     ...opts.headers,
   };
-  const response = await fetch(path, { ...opts, headers });
+  const response = await fetch(path, { cache: 'no-store', ...opts, headers });
   if (!response.ok) {
     let message = 'API trả về lỗi ' + response.status;
     try {
@@ -75,20 +75,22 @@ export async function loadWorkspaceData() {
         state.areas[garden.greenhouse_id] = [];
       }
       try {
+        const logLimit = state.page === 'history' ? 50 : 10;
         state.actuators[garden.greenhouse_id] = await apiRequest(
-          '/api/greenhouses/' + encodeURIComponent(garden.greenhouse_id) + '/actuators'
+          '/api/greenhouses/' + encodeURIComponent(garden.greenhouse_id) + '/actuators?log_limit=' + logLimit
         );
-        } catch (error) {
-          state.actuators[garden.greenhouse_id] = { actuators: [], recent_logs: [], error: error.message };
+      } catch (error) {
+        state.actuators[garden.greenhouse_id] = { actuators: [], recent_logs: [], error: error.message };
       }
     }),
   ]);
 }
 
-export async function refreshGardenActuators(gardenId) {
-  if (!gardenId) return;
-  state.actuators[gardenId] = await apiRequest(
-    '/api/greenhouses/' + encodeURIComponent(gardenId) + '/actuators'
+export async function refreshGardenActuators(gardenId, logLimit = 10) {
+  if (!gardenId) return null;
+  const qs = '?log_limit=' + encodeURIComponent(logLimit);
+  return apiRequest(
+    '/api/greenhouses/' + encodeURIComponent(gardenId) + '/actuators' + qs
   );
 }
 
@@ -97,7 +99,11 @@ export async function updatePumpControl(gardenId, payload) {
     '/api/greenhouses/' + encodeURIComponent(gardenId) + '/actuators/PUMP',
     { method: 'PUT', body: JSON.stringify(payload) }
   );
-  await refreshGardenActuators(gardenId);
+  const logLimit = state.page === 'history' ? 50 : 10;
+  const fresh = await refreshGardenActuators(gardenId, logLimit).catch(() => null);
+  if (fresh) {
+    state.actuators[gardenId] = fresh;
+  }
   return result;
 }
 
@@ -170,7 +176,10 @@ export async function patchCameraLogStatus(logId, status) {
 
 export function cameraImageUrl(logId) {
   const t = state.token;
-  return '/api/camera/logs/' + encodeURIComponent(logId) + '/image' + (t ? '?token=' + encodeURIComponent(t) : '');
+  const base = '/api/camera/logs/' + encodeURIComponent(logId) + '/image';
+  return t
+    ? base + '?token=' + encodeURIComponent(t) + '&_v=' + encodeURIComponent(logId)
+    : base + '?_v=' + encodeURIComponent(logId);
 }
 
 // ─── Auth Expiry ──────────────────────────────────────────────────────────────

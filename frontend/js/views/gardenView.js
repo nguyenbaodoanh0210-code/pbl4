@@ -46,7 +46,7 @@ export function renderGreenhouseForm(editingId = null) {
     '<form id="greenhouse-form" class="greenhouse-form" data-mode="' + (isEdit ? 'edit' : 'create') + '">' +
     '<fieldset><legend class="visually-hidden">' + (isEdit ? 'Chỉnh sửa thông tin khu vườn' : 'Thông tin khu vườn mới') + '</legend>' +
     (isEdit ? '<input type="hidden" name="greenhouse_id" value="' + esc(item.greenhouse_id) + '">' : '') +
-    '<label for="greenhouse-name">Tên khu vườn *<input id="greenhouse-name" name="name" maxlength="100" required autocomplete="off" value="' + (isEdit ? esc(item.name) : '') + '" placeholder="Ví dụ: Khu vườn ớt & xà lách"></label>' +
+    '<label for="greenhouse-name">Tên khu vườn *<input id="greenhouse-name" name="name" maxlength="100" required autocomplete="off" value="' + (isEdit ? esc(item.name) : '') + '" placeholder="Ví dụ: Khu vườn xà lách ngoài trời"></label>' +
     '<label for="greenhouse-code">Mã khu vườn *<input id="greenhouse-code" ' + (isEdit ? 'disabled' : 'name="greenhouse_id" required') + ' maxlength="50" autocomplete="off" spellcheck="false" aria-describedby="greenhouse-code-hint" value="' + (isEdit ? esc(item.greenhouse_id) : '') + '" placeholder="Ví dụ: KV-01"><small id="greenhouse-code-hint">' + (isEdit ? 'Mã khu vườn cố định, không thể chỉnh sửa.' : 'Mã duy nhất để nhận diện khu vườn, không trùng với mã đã có.') + '</small></label>' +
     '<label for="greenhouse-location">Vị trí<input id="greenhouse-location" name="location" maxlength="255" autocomplete="off" value="' + (isEdit ? esc(item.location || '') : '') + '" placeholder="Ví dụ: Khu vườn ngoài trời, Đà Nẵng"></label>' +
     '<label for="greenhouse-area">Diện tích (m²)<input id="greenhouse-area" name="area_sqm" type="number" min="0" step="any" inputmode="decimal" value="' + (isEdit && item.area_sqm != null ? esc(item.area_sqm) : '') + '" placeholder="Ví dụ: 45"><small>Nếu nhập, diện tích phải lớn hơn 0.</small></label>' +
@@ -132,12 +132,12 @@ export function renderAreaForm(greenhouseId, areaId = null) {
 
     // Tên khu vực
     '<label for="area-name">Tên khu vực trồng *' +
-    '<input id="area-name" name="name" maxlength="100" required autocomplete="off" value="' + (isEdit ? esc(area.name) : '') + '" placeholder="Ví dụ: Luống Ớt số 1, Vạt Xà lách phía Đông">' +
+    '<input id="area-name" name="name" maxlength="100" required autocomplete="off" value="' + (isEdit ? esc(area.name) : '') + '" placeholder="Ví dụ: Luống Xà lách số 1, Vạt Xà lách phía Đông">' +
     '</label>' +
 
     // Mã khu vực (chỉ nhập khi tạo mới, nếu sửa thì readonly)
     '<label for="area-code">Mã khu vực' +
-    '<input id="area-code" name="area_id" maxlength="50" autocomplete="off" spellcheck="false" ' + (isEdit ? 'disabled' : '') + ' value="' + (isEdit ? esc(area.area_id) : '') + '" placeholder="Ví dụ: area-chili-01 (để trống sẽ tự sinh mã)">' +
+    '<input id="area-code" name="area_id" maxlength="50" autocomplete="off" spellcheck="false" ' + (isEdit ? 'disabled' : '') + ' value="' + (isEdit ? esc(area.area_id) : '') + '" placeholder="Ví dụ: area-lettuce-01 (để trống sẽ tự sinh mã)">' +
     '<small>' + (isEdit ? 'Mã định danh không thể thay đổi.' : 'Mã duy nhất nhận diện khu vực. Để trống hệ thống sẽ tự sinh mã.') + '</small>' +
     '</label>' +
 

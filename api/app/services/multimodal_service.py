@@ -257,6 +257,11 @@ def _crop_is_lettuce(crop_config: dict | None) -> bool:
     return "xà lách" in name or "lettuce" in name
 
 
+def _crop_is_chili(crop_config: dict | None) -> bool:
+    name = str((crop_config or {}).get("crop_name") or "").casefold()
+    return "ớt" in name or "chili" in name
+
+
 def _lookup_disease(class_name: str) -> dict[str, Any]:
     key = (class_name or "").strip().casefold()
     if key in DISEASE_CATALOG:
@@ -371,10 +376,10 @@ def fuse_multimodal_diagnosis(
     profile = info["profile"]
     is_healthy = profile == "healthy"
     has_leaf = profile != "no_leaf"
-    crop_name = str((crop_config or {}).get("crop_name") or "Cây trồng ngoài trời")
+    crop_name = str((crop_config or {}).get("crop_name") or "Cây xà lách")
     raw_key = raw_class.strip().casefold()
-    use_lettuce_action = raw_key.startswith("lettuce_") or (not raw_key.startswith("chili_") and _crop_is_lettuce(crop_config))
-    action = info["action_lettuce"] if use_lettuce_action else info["action_chili"]
+    use_chili_action = raw_key.startswith("chili_") or (not raw_key.startswith("lettuce_") and _crop_is_chili(crop_config))
+    action = info["action_chili"] if use_chili_action else info["action_lettuce"]
 
     summary = summarize_env_window(env_snapshot, env_history, crop_config)
     cur_temp = summary["temperature"]

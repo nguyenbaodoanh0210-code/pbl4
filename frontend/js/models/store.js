@@ -5,10 +5,10 @@
  */
 
 export const OUTDOOR_METRICS = [
-  ['temperature', 'Nhiệt độ không khí', '°C', 'temperature', 'Cảm biến nhiệt độ'],
-  ['humidity', 'Độ ẩm không khí', '%', 'humidity', 'Cảm biến độ ẩm'],
-  ['soil_moisture', 'Độ ẩm đất', '%', 'humidity', 'Cảm biến đất đã hiệu chuẩn'],
-  ['light_level', 'Cường độ ánh sáng', 'Lux', 'light_level', 'Cảm biến ánh sáng'],
+  ['temperature', 'Nhiệt độ không khí', '°C', 'temperature', 'Cảm biến DHT22'],
+  ['humidity', 'Độ ẩm không khí', '%', 'humidity', 'Cảm biến DHT22'],
+  ['soil_moisture', 'Độ ẩm đất', '%', 'soil_moisture', 'Cảm biến đất v2.0'],
+  ['light_level', 'Cường độ ánh sáng', 'Lux', 'light_level', 'Quang trở LDR'],
 ];
 
 export const PERIODS = [
@@ -124,6 +124,20 @@ export function formatDate(value) {
   }).format(new Date(value));
 }
 
+export function formatRelativeTime(value) {
+  if (!value) return 'Chưa có dữ liệu';
+  const ts = Date.parse(value);
+  if (!Number.isFinite(ts)) return formatDate(value);
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 10) return 'Vừa xong';
+  if (diffSec < 60) return diffSec + ' giây trước';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return diffMin + ' phút trước';
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return diffHour + ' giờ trước';
+  return formatDate(value);
+}
+
 export function clearSession() {
   state.creatingGreenhouse = false;
   state.editingGreenhouse = false;
@@ -163,8 +177,17 @@ export function gardenDevices(gardenId = currentGarden()?.greenhouse_id) {
 
 export function gardenSensorDevices(gardenId = currentGarden()?.greenhouse_id) {
   const all = gardenDevices(gardenId);
-  const sensors = all.filter((item) => item.device_type === 'SENSOR_NODE');
-  return sensors.length ? sensors : all;
+  return all.filter(
+    (item) => item.device_type === 'SENSOR_NODE' || item.device_type === 'SENSOR'
+  );
+}
+
+export const SENSOR_STALE_MS = 90000;
+
+export function isSensorStale(device, latest) {
+  const ts = Date.parse(latest?.timestamp || device?.last_updated || '');
+  if (!Number.isFinite(ts)) return true;
+  return Date.now() - ts > SENSOR_STALE_MS;
 }
 
 export function activeSensorDevice() {
@@ -186,10 +209,33 @@ export function areaForDevice(device) {
 }
 
 export function currentPumpData(gardenId = currentGarden()?.greenhouse_id) {
-  if (!gardenId) return { pump: null, logs: [] };
+  if (!gardenId) return { pump: null, logs: [], deviceStatus: null };
   const payload = state.actuators[gardenId];
-  const pump = payload?.actuators?.find((a) => a.actuator_type === 'PUMP' && (a.area_id || '') === state.pumpAreaId) || null;
-  return { pump, logs: (payload?.recent_logs || []).filter(l => l.actuator_id === pump?.actuator_id) };
+  const pump =
+    payload?.actuators?.find((a) => a.actuator_type === 'PUMP' && (!state.pumpAreaId || (a.area_id || '') === state.pumpAreaId)) ||
+    payload?.actuators?.find((a) => a.actuator_type === 'PUMP') ||
+    null;
+  const logs = (payload?.recent_logs || []).filter((l) => !pump || l.actuator_id === pump.actuator_id);
+  return {
+    pump,
+    logs,
+    deviceStatus: pump?.device_status || null,
+  };
+}
+
+export function latestPumpAlert(gardenId = currentGarden()?.greenhouse_id) {
+  if (!gardenId) return null;
+  const alerts = state.notifications.filter(
+    (n) => n.category === 'PUMP_ALERT' && (!n.greenhouse_id || n.greenhouse_id === gardenId)
+  );
+  if (!alerts.length) return null;
+  const sorted = alerts.slice().sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+  const latest = sorted[0];
+  const ageMs = Date.now() - (Date.parse(latest.created_at) || 0);
+  if (latest.status === 'UNREAD' || ageMs <= 30 * 60 * 1000) {
+    return latest;
+  }
+  return null;
 }
 
 export function getPeriodLogs(device = activeSensorDevice()) {
@@ -204,32 +250,54 @@ export function getPeriodLogs(device = activeSensorDevice()) {
   return filtered.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
-export function evaluateMetricStatus(metricKey, value, thresholds) {
+export function evaluateMetricStatus(
+  metricKey,
+  value,
+  thresholds,
+  hasLatest = false,
+  hasSensorData = true
+) {
   if (value == null || !Number.isFinite(Number(value))) {
+    if (metricKey === 'light_level' && !hasSensorData) {
+      return { level: 'neutral', label: 'Chưa lắp cảm biến' };
+    }
+    if (hasLatest && (metricKey === 'temperature' || metricKey === 'humidity')) {
+      return { level: 'danger', label: 'Lỗi cảm biến DHT22' };
+    }
+    if (hasLatest) {
+      return { level: 'danger', label: 'Lỗi cảm biến / Không có tín hiệu' };
+    }
     return { level: 'neutral', label: 'Chưa có số đo' };
   }
   const num = Number(value);
   const t = thresholds || {};
   if (metricKey === 'soil_moisture') {
-    return { level: 'neutral', label: 'Ngưỡng tưới theo cấu hình từng khu' };
+    if (num < 15) return { level: 'danger', label: 'Khô kiệt (< 15%) · Tưới cứu nguy' };
+    if (num < 40) return { level: 'warning', label: 'Đất khô (15–40%) · Cần tưới' };
+    if (num <= 70) return { level: 'ok', label: 'Ổn định (40–70%)' };
+    if (num <= 85) return { level: 'ok', label: 'Đủ ẩm (70–85%)' };
+    return { level: 'warning', label: 'Rất ẩm (> 85%) · Nguy cơ úng' };
   }
   if (metricKey === 'temperature') {
-    const minT = t.min_temp ?? 20;
-    const maxT = t.max_temp ?? 33;
-    if (num > maxT) return { level: 'danger', label: `Cao (> ${fmt(maxT, 0)}°C)` };
-    if (num < minT) return { level: 'warning', label: `Thấp (< ${fmt(minT, 0)}°C)` };
+    const minT = t.min_temp ?? 15;
+    const maxT = t.max_temp ?? 26;
+    if (num > 35) return { level: 'danger', label: `Cao (> ${fmt(maxT, 0)}°C) · ESP32 hoãn tưới (> 35°C)` };
+    if (num > maxT) return { level: 'danger', label: `Vượt ngưỡng nông học (> ${fmt(maxT, 0)}°C)` };
+    if (num < 15) return { level: 'warning', label: `Thấp (< ${fmt(minT, 0)}°C) · ESP32 hoãn tưới (< 15°C)` };
+    if (num < minT) return { level: 'warning', label: `Dưới ngưỡng nông học (< ${fmt(minT, 0)}°C)` };
     return { level: 'ok', label: `Tối ưu (${fmt(minT, 0)}–${fmt(maxT, 0)}°C)` };
   }
   if (metricKey === 'humidity') {
     const fungal = t.fungal_humidity_threshold ?? 85;
     const minH = t.min_humidity ?? 55;
-    if (num >= fungal) return { level: 'danger', label: `Ẩm cao ≥ ${fmt(fungal, 0)}% · Nguy cơ nấm` };
-    if (num < minH) return { level: 'warning', label: `Khô (< ${fmt(minH, 0)}%)` };
+    if (num > 85) return { level: 'danger', label: `Ẩm cao (≥ ${fmt(fungal, 0)}%) · ESP32 hoãn tưới (> 85%)` };
+    if (num >= fungal) return { level: 'danger', label: `Ẩm cao (≥ ${fmt(fungal, 0)}%) · Nguy cơ nấm` };
+    if (num < minH) return { level: 'warning', label: `Không khí khô (< ${fmt(minH, 0)}%)` };
     return { level: 'ok', label: `Ổn định (${fmt(minH, 0)}–${fmt(fungal, 0)}%)` };
   }
   if (metricKey === 'light_level') {
-    const minL = t.fungal_light_threshold ?? t.min_light ?? 8000;
-    const maxL = t.max_light ?? 60000;
+    const minL = t.fungal_light_threshold ?? t.min_light ?? 6000;
+    const maxL = t.max_light ?? 32000;
     if (num < minL) return { level: 'warning', label: `Ánh sáng yếu (< ${fmt(minL, 0)} Lux)` };
     if (num > maxL) return { level: 'warning', label: `Nắng gắt (> ${fmt(maxL, 0)} Lux)` };
     return { level: 'ok', label: 'Ánh sáng phù hợp' };

@@ -4,6 +4,9 @@ title Smart Outdoor Garden - Web Server
 setlocal
 cd /d "%~dp0"
 
+:: Xoa bien DATABASE_URL cu (neu co) de luon doc dung tu api\.env
+set "DATABASE_URL="
+
 echo =====================================================================
 echo       HE THONG GIAM SAT KHU VUON NGOAI TROI THONG MINH (PBL4)
 echo =====================================================================

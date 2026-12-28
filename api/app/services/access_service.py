@@ -150,20 +150,20 @@ def resolve_effective_thresholds(
 
     return {
         "crop_stage_id": crop.crop_stage_id if crop else crop_stage_id,
-        "crop_name": crop.crop_name if crop else "Cây trồng ngoài trời",
+        "crop_name": crop.crop_name if crop else "Cây xà lách",
         "growth_stage": crop.growth_stage if crop else "VEGETATIVE",
         "environment_type": (crop.environment_type if crop else None) or "OUTDOOR",
-        "min_temp": pick(area.custom_min_temp if area else None, crop.min_temp if crop else None, 20.0),
-        "max_temp": pick(area.custom_max_temp if area else None, crop.max_temp if crop else None, 33.0),
+        "min_temp": pick(area.custom_min_temp if area else None, crop.min_temp if crop else None, 15.0),
+        "max_temp": pick(area.custom_max_temp if area else None, crop.max_temp if crop else None, 26.0),
         "min_humidity": pick(area.custom_min_humidity if area else None, crop.min_humidity if crop else None, 55.0),
         "max_humidity": pick(area.custom_max_humidity if area else None, crop.max_humidity if crop else None, 80.0),
         "min_light": pick(area.custom_min_light if area else None, crop.min_light if crop else None, 10000.0),
-        "max_light": pick(area.custom_max_light if area else None, crop.max_light if crop else None, 55000.0),
+        "max_light": pick(area.custom_max_light if area else None, crop.max_light if crop else None, 32000.0),
         "fungal_humidity_threshold": pick(
             area.custom_fungal_humidity_threshold if area else None,
             crop.fungal_humidity_threshold if crop else None,
             85.0,
         ),
-        "fungal_light_threshold": pick(None, crop.fungal_light_threshold if crop else None, 8000.0),
-        "fungal_duration_minutes": pick(None, crop.fungal_duration_minutes if crop else None, 60),
+        "fungal_light_threshold": pick(None, crop.fungal_light_threshold if crop else None, 6000.0),
+        "fungal_duration_minutes": pick(None, crop.fungal_duration_minutes if crop else None, 45),
     }

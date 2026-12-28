@@ -6,12 +6,32 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from ..models import ActuatorLog, ActuatorState, Device, Greenhouse, SensorLog, User
 from ..schemas import ActuatorUpdateInput
 from ..schemas.actuator import IrrigationRules
+from .firebase_publisher import firebase_settings, patch_pump_control
 from .sensor_validation import quality_problems, utc
 from .mqtt_publisher import control_topic, publish_mqtt_json
 from .weather_service import forecast, weather_adjustment
+
+INTERNAL_DEVICE_STATUS_KEY = "device_status"
+INTERNAL_PENDING_CMD_KEY = "pending_command"
+
+DEFAULT_AUTO_RULES = {
+    "PUMP": {
+        "soil_dry_start_pct": 40.0,
+        "soil_target_stop_pct": 70.0,
+        "soil_critical_pct": 15.0,
+        "max_temp_pause_c": 35.0,
+        "min_temp_pause_c": 15.0,
+        "max_air_hum_pause_pct": 85.0,
+    },
+    "FAN": {
+        "turn_on_temp_above": 32.0,
+        "turn_off_temp_below": 28.0,
+    },
+}
 
 
 def policy(item):
@@ -57,6 +77,7 @@ def serialize_actuator(item, db=None, now=None):
     if db:
         last_ack = db.query(ActuatorLog).filter(ActuatorLog.actuator_id == item.actuator_id,
             ActuatorLog.action == "TURN_ON", ActuatorLog.acknowledged_at.is_not(None)).order_by(ActuatorLog.acknowledged_at.desc()).first()
+    rules_json = item.auto_rules if isinstance(item.auto_rules, dict) else {}
     return dict(actuator_id=item.actuator_id, greenhouse_id=item.greenhouse_id, area_id=item.area_id,
         device_id=item.device_id, actuator_type=item.actuator_type, control_mode=item.control_mode,
         is_on=bool(item.is_on), status=state, reported_on=item.reported_on if fresh else None,
@@ -66,7 +87,8 @@ def serialize_actuator(item, db=None, now=None):
         last_irrigation_at=last_ack.acknowledged_at.isoformat() if last_ack else None,
         next_irrigation_at=None,
         next_irrigation_reason="Chờ số đo đất mới và điều kiện an toàn" if item.control_mode == "AUTO" else "Thủ công; chưa có lịch tưới",
-        auto_rules=item.auto_rules or {}, last_changed_by=item.last_changed_by,
+        auto_rules=rules_json, device_status=rules_json.get(INTERNAL_DEVICE_STATUS_KEY),
+        last_changed_by=item.last_changed_by,
         updated_at=item.updated_at.isoformat() if item.updated_at else None)
 
 
@@ -113,7 +135,7 @@ def daily_statistics(logs, zone, now):
     return sorted(result.values(), key=lambda r: r["date"], reverse=True)[:7]
 
 
-def get_garden_actuators_payload(db, greenhouse_id):
+def get_garden_actuators_payload(db, greenhouse_id, log_limit: int = 30):
     rows = ensure_default_actuators(db, greenhouse_id)
     now = datetime.now(timezone.utc)
     logs = db.query(ActuatorLog).filter(ActuatorLog.actuator_id.in_([r.actuator_id for r in rows]),
@@ -128,7 +150,7 @@ def get_garden_actuators_payload(db, greenhouse_id):
         serialized.append(data)
     db.commit()
     return {"greenhouse_id": greenhouse_id, "actuators": serialized,
-            "recent_logs": [serialize_actuator_log(l) for l in logs[:30]]}
+            "recent_logs": [serialize_actuator_log(l) for l in logs[:log_limit]]}
 
 
 def binding_problem(db, item, rule):
@@ -196,11 +218,108 @@ def send_command(db, item, turn_on, source, reason, user_id=None, duration=None)
     return result
 
 
+def _update_pump_firebase(db: Session, target: ActuatorState, body: ActuatorUpdateInput, current_user: User) -> dict:
+    """Firebase RTDB Single-Source-of-Truth pump control path for ESP32-S3 sensor_pump."""
+    now = datetime.now(timezone.utc)
+    target = db.query(ActuatorState).filter_by(actuator_id=target.actuator_id).with_for_update().one()
+    rules_dict = dict(target.auto_rules) if isinstance(target.auto_rules, dict) else dict(DEFAULT_AUTO_RULES["PUMP"])
+
+    if body.reset_error is True:
+        cmd_id = str(uuid.uuid4())
+        rules_dict[INTERNAL_PENDING_CMD_KEY] = {
+            "command_id": cmd_id,
+            "desired_mode": target.control_mode,
+            "desired_is_on": False,
+            "reset_error": True,
+            "issued_at": now.isoformat(),
+        }
+        target.auto_rules = rules_dict
+        flag_modified(target, "auto_rules")
+        target.last_changed_by = "USER"
+        target.updated_at = now
+        fb_result = patch_pump_control({"resetError": True})
+        db.add(ActuatorLog(
+            log_id=cmd_id,
+            actuator_id=target.actuator_id,
+            user_id=current_user.user_id,
+            action="RESET_ERROR",
+            trigger_source="MANUAL",
+            reason=body.reason or "Mở khóa an toàn & Reset lỗi bơm qua Firebase RTDB",
+            ack_status="PENDING" if fb_result.get("published") else "FAILED",
+            created_at=now,
+        ))
+        db.commit()
+        return {"actuator": serialize_actuator(target, db), "firebase": fb_result, "mqtt": fb_result}
+
+    prev_mode = target.control_mode
+    prev_on = bool(target.is_on)
+    new_mode = body.control_mode.strip().upper() if body.control_mode else prev_mode
+    if new_mode not in {"AUTO", "MANUAL"}:
+        raise HTTPException(422, "control_mode phải là AUTO hoặc MANUAL")
+
+    mode_changed = new_mode != prev_mode
+    if new_mode == "AUTO":
+        if body.is_on is True:
+            raise HTTPException(409, "Bơm đang ở chế độ AUTO; hãy chuyển sang MANUAL để bật thủ công")
+        new_is_on = False
+    else:
+        new_is_on = bool(body.is_on) if body.is_on is not None else False
+
+    state_changed = new_is_on != prev_on
+    if not mode_changed and not state_changed:
+        return {"actuator": serialize_actuator(target, db), "firebase": {"published": False, "path": None, "error": None}}
+
+    cmd_id = str(uuid.uuid4())
+    fb_payload = (
+        {"mode": "AUTO", "manualPump": False}
+        if new_mode == "AUTO"
+        else {"mode": "MANUAL", "manualPump": bool(new_is_on)}
+    )
+    fb_result = patch_pump_control(fb_payload)
+
+    target.control_mode = new_mode
+    target.is_on = new_is_on
+    target.last_changed_by = "USER"
+    target.updated_at = now
+    rules_dict[INTERNAL_PENDING_CMD_KEY] = {
+        "command_id": cmd_id,
+        "desired_mode": new_mode,
+        "desired_is_on": new_is_on,
+        "issued_at": now.isoformat(),
+    }
+    target.auto_rules = rules_dict
+    flag_modified(target, "auto_rules")
+
+    action = "MODE_CHANGE" if mode_changed and body.is_on is None else ("TURN_ON" if new_is_on else "TURN_OFF")
+    reason = body.reason or (
+        f"Chuyển chế độ sang {new_mode}"
+        if action == "MODE_CHANGE"
+        else ("Bật máy bơm thủ công từ Web" if new_is_on else "Tắt máy bơm thủ công từ Web")
+    )
+    db.add(ActuatorLog(
+        log_id=cmd_id,
+        actuator_id=target.actuator_id,
+        user_id=current_user.user_id,
+        action=action,
+        trigger_source="MANUAL",
+        reason=reason,
+        ack_status="PENDING" if fb_result.get("published") else "FAILED",
+        created_at=now,
+    ))
+    db.commit()
+    return {"actuator": serialize_actuator(target, db), "firebase": fb_result, "mqtt": fb_result}
+
+
 def update_actuator_control(db: Session, greenhouse: Greenhouse, actuator_type: str,
                             body: ActuatorUpdateInput, current_user: User):
     if actuator_type.upper() != "PUMP":
         raise HTTPException(422, "Chỉ hỗ trợ PUMP")
     rows = ensure_default_actuators(db, greenhouse.greenhouse_id)
+    if (
+        (firebase_settings()["database_url"] and body.auto_rules is None and body.device_id is None and body.area_id is None)
+        or body.reset_error is not None
+    ):
+        return _update_pump_firebase(db, rows[0], body, current_user)
     target = next((r for r in rows if r.area_id == body.area_id), None)
     if target is None:
         from ..models import GreenhouseArea
