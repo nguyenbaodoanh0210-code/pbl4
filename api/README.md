@@ -81,7 +81,7 @@ The dry run checks actual PostgreSQL constraints and rolls back. The real run wr
 | `devices` | 12 | 6 sensors and 6 cameras; active/offline examples, battery and send interval |
 | `sensor_logs` | 2,016 | 336 samples per sensor: 7 days at 30-minute intervals, all 7 measurements |
 | `recommendations` | 36 | PENDING, APPLIED and IGNORED examples linked to beds/devices |
-| `camera_logs` | 18 | References to existing local chili dataset images |
+| `camera_logs` | 18 | References to existing local lettuce dataset images |
 | `notifications` | 36 | INFO/WARNING/CRITICAL examples with all related references filled |
 
 Every column is populated for these fixtures, including nullable columns. Notifications use READ/RESOLVED so `read_at` is meaningful and filled. Records are marked `[DEMO]` or have deterministic `demo-...` IDs. Sensor values, crop references and recommendation statuses are synthetic; they are not training data or agronomic advice. `dosage=0` g/m² means no fertilizer dose has been prescribed. N/P/K examples use the frontend's mg/kg convention; device `send_interval` is in seconds.
@@ -177,7 +177,7 @@ Telemetry with valid temperature/humidity but missing soil moisture or calibrate
 
 Image inference uses `ml_models/plant_disease_model.keras`. CatBoost and Random Forest irrigation experiments are separate from live control; `ml_models/research` contains reproducible research weights and the API never loads them. See [the comparison report](../docs/reports/2026-11-23-irrigation/REPORT.md). The old fertilizer workbook is historical data and is not used by the API.
 
-The chili image dataset is under `data/chili_plant_disease/{train,val,test}` with five balanced classes. TensorFlow is an optional CPU training dependency in `requirements-vision.txt`; install it into the existing project venv only when needed:
+The lettuce image dataset is prepared via `scripts/prepare_lettuce_dataset.py` (8 classes: 7 lettuce health/disease classes + `no_leaf`). TensorFlow is an optional CPU training dependency in `requirements-vision.txt`; install it into the existing project venv only when needed:
 
 ```powershell
 .\venv\Scripts\python.exe -m pip install -r requirements-vision.txt
@@ -236,7 +236,7 @@ Sao chép `data/irrigation/template.csv` thành `data/irrigation/observations.cs
 | `timestamp` | Thời điểm lấy số đo đầu vào, có múi giờ, ví dụ `2026-11-22T08:00:00+07:00` |
 | `target_timestamp` | Thời điểm thực sự đo lại, khoảng 30 phút sau (cho phép lệch tối đa 3 phút) |
 | `zone_id` | Mã khu cố định; dùng truy vết, không làm đầu vào model |
-| `crop_type` | Loại cây, ví dụ `chili`, `lettuce`; dùng cách viết thống nhất |
+| `crop_type` | Loại cây, ví dụ `lettuce`; dùng cách viết thống nhất |
 | `growth_stage` | Giai đoạn sinh trưởng đã xác định tại thời điểm đo |
 | `substrate` | Đất/giá thể, ví dụ `soil`, `coco` |
 | `area_sqm` | Diện tích khu thực sự nhận lượng nước này, m² |

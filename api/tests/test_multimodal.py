@@ -153,8 +153,8 @@ class TestCameraPipelineIntegration(unittest.TestCase):
         saved_filename = None
         try:
             garden = db.query(Greenhouse).filter(Greenhouse.greenhouse_id == "garden-outdoor-01").first()
-            area = db.query(GreenhouseArea).filter(GreenhouseArea.area_id == "area-chili-01").first()
-            device = db.query(Device).filter(Device.device_id == "ESP32CAM-CHILI-01").first()
+            area = db.query(GreenhouseArea).filter(GreenhouseArea.area_id == "area-lettuce-01").first()
+            device = db.query(Device).filter(Device.device_id == "ESP32CAM-LETTUCE-01").first()
             self.assertIsNotNone(garden)
             self.assertIsNotNone(area)
 

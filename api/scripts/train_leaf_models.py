@@ -106,10 +106,8 @@ def main():
     inputs = tf.keras.Input((size, size, 3), name="rgb_0_255")
     history = {}
     source_hash = None
-    is_lettuce_only = all(c == "no_leaf" or c.startswith("lettuce_") for c in classes)
-    is_multicrop = any("lettuce" in c for c in classes) and not is_lettuce_only
-    model_prefix = "smartgarden_lettuce" if is_lettuce_only else ("smartgarden_multicrop" if is_multicrop else "chili_presence")
-    head_layer_name = "lettuce_eight_classes" if is_lettuce_only else ("multicrop_classes" if is_multicrop else "chili_six_classes")
+    model_prefix = "smartgarden_lettuce"
+    head_layer_name = "lettuce_eight_classes"
     if args.model == "cnn":
         x = tf.keras.layers.Rescaling(1 / 255.)(augment(inputs))
         for filters in (32, 64, 128):
@@ -221,13 +219,9 @@ def main():
             "presence_balanced_accuracy": float(balanced_accuracy_score(leaf_truth, leaf_pred)),
             "disease_accuracy_on_leaf_images": float(np.mean(pred[leaf_only] == truth[leaf_only])),
         }
-        if is_multicrop or is_lettuce_only:
-            chili_mask = np.array([classes[t].startswith("chili_") for t in truth])
-            lettuce_mask = np.array([classes[t].startswith("lettuce_") for t in truth])
-            if chili_mask.any():
-                eval_entry["chili_accuracy"] = float(np.mean(pred[chili_mask] == truth[chili_mask]))
-            if lettuce_mask.any():
-                eval_entry["lettuce_accuracy"] = float(np.mean(pred[lettuce_mask] == truth[lettuce_mask]))
+        lettuce_mask = np.array([classes[t].startswith("lettuce_") for t in truth])
+        if lettuce_mask.any():
+            eval_entry["lettuce_accuracy"] = float(np.mean(pred[lettuce_mask] == truth[lettuce_mask]))
         evaluations[split] = eval_entry
         predictions[split] = [{"path": row["path"], "true": row["label"], "predicted": classes[int(p)],
                                "scores": dict(zip(classes, map(float, scores)))} for row, p, scores in zip(split_rows[split], pred, probs)]
@@ -235,8 +229,7 @@ def main():
                 "tflite_sha256": tflite_sha256, "tflite_max_abs_diff": tflite_max_diff,
                 "class_names": classes, "class_groups": {c: "no_leaf" if c == "no_leaf" else "healthy" if "healthy" in c else "symptom" for c in classes},
                 "image_size": size, "preprocessing": "tf_resize_bilinear_antialias_0_255", "supports_leaf_presence": True,
-                "supports_multicrop": is_multicrop,
-                "crop_scope": "lettuce" if is_lettuce_only else ("multicrop" if is_multicrop else "chili"),
+                "crop_scope": "lettuce",
                 "source_weights_sha256": source_hash, "source_labels_reused": False,
                 "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
                 "trained_at_utc": datetime.now(timezone.utc).isoformat(), "seed": 42,
@@ -244,9 +237,7 @@ def main():
                 "evaluation": evaluations, "history": history,
                 "versions": {"tensorflow": tf.__version__, "numpy": np.__version__},
                 "limitations": [
-                    "Trained specifically on Lettuce (Lactuca sativa) 7 classes + no_leaf; independent field validation on ESP32-CAM captures is ongoing."
-                    if is_lettuce_only else
-                    "Experimental multi-crop dataset; independent field validation on ESP32-CAM captures is ongoing.",
+                    "Trained specifically on Lettuce (Lactuca sativa) 7 classes + no_leaf; independent field validation on ESP32-CAM captures is ongoing.",
                     "No-leaf backgrounds come from PlantVillage Background_without_leaves; real garden domain shift should be monitored.",
                     "Visual symptoms (e.g., bacterial vs septoria spots) should be corroborated with environmental sensors and direct leaf inspection.",
                 ]}

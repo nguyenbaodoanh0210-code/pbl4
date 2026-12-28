@@ -23,13 +23,13 @@ class SafetyTests(unittest.TestCase):
         self.db = SessionLocal()
         if not self.db.get(Device, "SAFETY-SENSOR"):
             self.db.add(Device(device_id="SAFETY-SENSOR", greenhouse_id="garden-outdoor-01",
-                area_id="area-chili-01", status="ACTIVE", device_type="SENSOR_NODE"))
+                area_id="area-lettuce-01", status="ACTIVE", device_type="SENSOR_NODE"))
             self.db.commit()
         self.db.query(ActuatorLog).delete()
         self.db.query(ActuatorState).delete()
         self.db.query(SensorLog).filter_by(device_id="SAFETY-SENSOR").delete()
         self.item = ActuatorState(actuator_id="safety-pump", greenhouse_id="garden-outdoor-01",
-            area_id="area-chili-01", device_id="SAFETY-SENSOR", actuator_type="PUMP",
+            area_id="area-lettuce-01", device_id="SAFETY-SENSOR", actuator_type="PUMP",
             control_mode="AUTO", is_on=False, auto_rules=self.rule.model_dump(), updated_at=self.now)
         self.db.add(self.item)
         self.reading = SensorLog(log_id="safety-reading", device_id="SAFETY-SENSOR",
