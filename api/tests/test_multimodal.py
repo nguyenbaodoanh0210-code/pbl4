@@ -88,6 +88,26 @@ class TestMultimodalFusion(unittest.TestCase):
         self.assertEqual(result["confidence_delta"], 0.0)
         self.assertIn("không phát hiện lá cây", result["multimodal_reason"].lower())
 
+    def test_lettuce_multicrop_classes_fuse_with_lettuce_guidance(self):
+        cnn_bad = {"class_name": "lettuce_unhealthy", "scores": {"lettuce_unhealthy": 0.80, "lettuce_healthy": 0.20}}
+        env_snapshot = {"temperature": 22.0, "humidity": 90.0, "light_level": 3000.0}
+        crop = {
+            "crop_name": "Cây xà lách",
+            "fungal_humidity_threshold": 85.0,
+            "fungal_light_threshold": 8000.0,
+        }
+        res_bad = fuse_multimodal_diagnosis(cnn_bad, env_snapshot, [env_snapshot, env_snapshot], crop)
+        self.assertFalse(res_bad["is_healthy"])
+        self.assertTrue(res_bad["has_leaf"])
+        self.assertIn("xà lách", res_bad["final_diagnosis"].lower())
+        self.assertAlmostEqual(res_bad["multimodal_confidence"], 0.92, places=2)
+        self.assertIn("xà lách", res_bad["recommended_action"].lower())
+
+        cnn_ok = {"class_name": "lettuce_healthy", "scores": {"lettuce_healthy": 0.93, "lettuce_unhealthy": 0.07}}
+        res_ok = fuse_multimodal_diagnosis(cnn_ok, {"temperature": 21.0, "humidity": 65.0, "light_level": 18000.0}, [], crop)
+        self.assertTrue(res_ok["is_healthy"])
+        self.assertIn("xà lách", res_ok["final_diagnosis"].lower())
+
     def test_path_traversal_is_blocked(self):
         with self.assertRaises(HTTPException) as ctx:
             resolve_uploaded_filename("../.env")

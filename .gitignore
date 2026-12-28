@@ -49,6 +49,7 @@ hardware/esp32_cam/config.h
 hardware/esp32_s3_irrigation/include/config.h
 .taste-skill/
 api/data/vision_external/
+api/data/lettuce_plant_disease/
 api/.runtime/
 api/ml_models/vision_runs/
 api/ml_models/*.log

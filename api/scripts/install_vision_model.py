@@ -37,11 +37,16 @@ def main() -> None:
             missing = required - set(names)
             if missing:
                 raise ValueError(f"Missing files in zip for model '{args.model}': {sorted(missing)}")
-            for member in required:
+            optional_tflite = f"{prefix}model.tflite"
+            to_extract = set(required)
+            if optional_tflite in names:
+                to_extract.add(optional_tflite)
+            for member in to_extract:
                 target = tmp_dir / Path(member).name
                 target.write_bytes(zf.read(member))
 
         model_file = tmp_dir / "model.keras"
+        tflite_file = tmp_dir / "model.tflite"
         meta_file = tmp_dir / "metadata.json"
         classes_file = tmp_dir / "class_names.json"
 
@@ -50,8 +55,12 @@ def main() -> None:
         actual_sha = hashlib.sha256(model_file.read_bytes()).hexdigest()
         if meta.get("model_sha256") != actual_sha:
             raise ValueError("model.keras SHA256 does not match metadata.json")
+        if tflite_file.is_file() and meta.get("tflite_sha256"):
+            actual_tfl_sha = hashlib.sha256(tflite_file.read_bytes()).hexdigest()
+            if meta["tflite_sha256"] != actual_tfl_sha:
+                raise ValueError("model.tflite SHA256 does not match metadata.json")
         if meta.get("class_names") != classes or "no_leaf" not in classes:
-            raise ValueError("Invalid 6-class metadata/class_names contract (missing no_leaf)")
+            raise ValueError("Invalid metadata/class_names contract (missing no_leaf)")
 
         test_eval = meta.get("evaluation", {}).get("test", {})
         print(f"Validated {args.model}: classes={classes}")
@@ -67,10 +76,12 @@ def main() -> None:
             print("Dry-run succeeded. Active model was not modified.")
             return
 
-        backup_dir = ML_DIR / "vision_runs" / "backup_before_6class"
+        backup_name = "backup_before_multicrop" if len(classes) > 6 else "backup_before_6class"
+        backup_dir = ML_DIR / "vision_runs" / backup_name
         backup_dir.mkdir(parents=True, exist_ok=True)
         for name in (
             "plant_disease_model.keras",
+            "plant_disease_model.tflite",
             "plant_disease_model_metadata.json",
             "plant_disease_class_names.json",
         ):
@@ -79,10 +90,12 @@ def main() -> None:
                 shutil.copy2(src, backup_dir / name)
 
         shutil.copy2(model_file, ML_DIR / "plant_disease_model.keras")
+        if tflite_file.is_file():
+            shutil.copy2(tflite_file, ML_DIR / "plant_disease_model.tflite")
         shutil.copy2(meta_file, ML_DIR / "plant_disease_model_metadata.json")
         shutil.copy2(classes_file, ML_DIR / "plant_disease_class_names.json")
-        print(f"Installed 6-class {args.model} as active API model in {ML_DIR}")
-        print(f"Previous 5-class backup kept at {backup_dir}")
+        print(f"Installed {len(classes)}-class {args.model} as active API model in {ML_DIR}")
+        print(f"Previous backup kept at {backup_dir}")
 
 
 if __name__ == "__main__":

@@ -14,17 +14,37 @@ import { gardenPicker, pill } from './components.js';
 const DISEASE_LABELS = {
   healthy: 'Lá khỏe mạnh',
   leaf_curl: 'Xoăn lá',
+  'leaf curl': 'Xoăn lá',
   leaf_spot: 'Đốm lá',
-  whitefly: 'Ruồi trắng',
+  'leaf spot': 'Đốm lá',
+  whitefly: 'Bọ phấn trắng',
   yellowish: 'Vàng lá',
+  chili_healthy: 'Lá ớt khỏe mạnh',
+  chili_leaf_curl: 'Ớt — Xoăn lá',
+  chili_leaf_spot: 'Ớt — Nấm đốm lá',
+  chili_whitefly: 'Ớt — Bọ phấn trắng',
+  chili_yellowish: 'Ớt — Vàng lá',
+  lettuce_healthy: 'Lá xà lách khỏe mạnh',
+  lettuce_unhealthy: 'Xà lách — Bệnh lá',
+  no_leaf: 'Không có lá trong ảnh',
 };
 
 const DISEASE_SEVERITY = {
   healthy: 'ok',
+  chili_healthy: 'ok',
+  lettuce_healthy: 'ok',
+  no_leaf: 'muted',
   leaf_curl: 'warn',
+  'leaf curl': 'warn',
   leaf_spot: 'warn',
+  'leaf spot': 'warn',
+  chili_leaf_curl: 'warn',
+  chili_leaf_spot: 'warn',
+  lettuce_unhealthy: 'danger',
   whitefly: 'danger',
+  chili_whitefly: 'danger',
   yellowish: 'danger',
+  chili_yellowish: 'danger',
 };
 
 function diseaseLabel(key) {
@@ -32,7 +52,9 @@ function diseaseLabel(key) {
 }
 
 function severityClass(key) {
-  if (['healthy', 'khỏe mạnh', 'lá khỏe mạnh', 'ot_khoe_manh'].includes(String(key).toLowerCase())) return 'ok';
+  const norm = String(key || '').toLowerCase();
+  if (norm.includes('healthy') || norm.includes('khỏe mạnh') || norm.includes('khoe_manh')) return 'ok';
+  if (norm === 'no_leaf' || norm.includes('không phát hiện lá')) return 'muted';
   return DISEASE_SEVERITY[key] || 'warn';
 }
 

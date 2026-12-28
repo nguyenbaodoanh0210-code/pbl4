@@ -28,7 +28,7 @@ class TestFrontendStaticAssetServing(unittest.TestCase):
         self.assertIn("text/html", resp.headers.get("content-type", ""))
         text = resp.text
         self.assertIn("<!doctype html>", text.lower())
-        self.assertIn("Smart Garden", text)
+        self.assertIn("SmartGarden", text)
         self.assertIn('type="module" src="/app.js"', text)
         self.assertIn("/styles/diagnosis.css", text)
         self.assertIn("/styles/editorial.css", text)

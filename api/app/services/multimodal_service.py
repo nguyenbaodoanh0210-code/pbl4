@@ -77,6 +77,78 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
             "Dùng bẫy dính vàng sinh học xung quanh luống Xà lách và kiểm tra lá non hàng ngày."
         ),
     },
+    "chili_healthy": {
+        "label_vi": "Khỏe mạnh (Lá ớt)",
+        "profile": "healthy",
+        "action_chili": "Tiếp tục duy trì chế độ tưới gốc buổi sáng và theo dõi định kỳ trên Cây ớt.",
+        "action_lettuce": "Tiếp tục duy trì chế độ tưới gốc buổi sáng và theo dõi định kỳ trên Cây ớt.",
+    },
+    "chili_leaf_curl": {
+        "label_vi": "Xoăn lá ớt (Leaf Curl)",
+        "profile": "heat_pest",
+        "action_chili": (
+            "Kiểm tra mặt dưới lá ớt xem có bọ trĩ/nhện đỏ không, tăng tưới mát gốc khi trời nắng gắt "
+            "và cách ly cây bị xoăn lá nặng."
+        ),
+        "action_lettuce": (
+            "Kiểm tra mặt dưới lá ớt xem có bọ trĩ/nhện đỏ không, tăng tưới mát gốc khi trời nắng gắt "
+            "và cách ly cây bị xoăn lá nặng."
+        ),
+    },
+    "chili_leaf_spot": {
+        "label_vi": "Nấm đốm lá ớt (Leaf Spot)",
+        "profile": "fungal",
+        "action_chili": (
+            "Cắt tỉa lá ớt bị đốm nặng, tạm ngưng bơm tưới vào chiều tối để giảm ẩm bề mặt lá, "
+            "tạo thông thoáng tự nhiên ngoài trời và theo dõi lại sau 24 giờ."
+        ),
+        "action_lettuce": (
+            "Cắt tỉa lá ớt bị đốm nặng, tạm ngưng bơm tưới vào chiều tối để giảm ẩm bề mặt lá, "
+            "tạo thông thoáng tự nhiên ngoài trời và theo dõi lại sau 24 giờ."
+        ),
+    },
+    "chili_whitefly": {
+        "label_vi": "Bọ phấn trắng trên ớt (Whitefly)",
+        "profile": "heat_pest",
+        "action_chili": (
+            "Kiểm tra mặt dưới lá ớt, đặt bẫy dính vàng quanh khu vườn ngoài trời "
+            "và rửa lá bằng nước sạch vào sáng sớm."
+        ),
+        "action_lettuce": (
+            "Kiểm tra mặt dưới lá ớt, đặt bẫy dính vàng quanh khu vườn ngoài trời "
+            "và rửa lá bằng nước sạch vào sáng sớm."
+        ),
+    },
+    "chili_yellowish": {
+        "label_vi": "Vàng lá ớt (Yellowish)",
+        "profile": "yellowish",
+        "action_chili": (
+            "Kiểm tra tình trạng úng nước hoặc thiếu nắng ngoài trời của Cây ớt, "
+            "điều chỉnh chu kỳ tưới và theo dõi độ ẩm đất."
+        ),
+        "action_lettuce": (
+            "Kiểm tra tình trạng úng nước hoặc thiếu nắng ngoài trời của Cây ớt, "
+            "điều chỉnh chu kỳ tưới và theo dõi độ ẩm đất."
+        ),
+    },
+    "lettuce_healthy": {
+        "label_vi": "Khỏe mạnh (Lá xà lách)",
+        "profile": "healthy",
+        "action_chili": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
+        "action_lettuce": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
+    },
+    "lettuce_unhealthy": {
+        "label_vi": "Bệnh lá xà lách (Nấm/Cháy lá/Vi khuẩn)",
+        "profile": "fungal",
+        "action_chili": (
+            "Loại bỏ ngay lá xà lách bị đốm, mốc phấn, sương mai hoặc cháy lá; tạm ngưng tưới phun lên lá vào chiều tối, "
+            "giữ luống thoát nước tốt và kiểm tra lây lan sang cây lân cận."
+        ),
+        "action_lettuce": (
+            "Loại bỏ ngay lá xà lách bị đốm, mốc phấn, sương mai hoặc cháy lá; tạm ngưng tưới phun lên lá vào chiều tối, "
+            "giữ luống thoát nước tốt và kiểm tra lây lan sang cây lân cận."
+        ),
+    },
     "no_leaf": {
         "label_vi": "Không phát hiện lá cây trong ảnh",
         "profile": "no_leaf",
@@ -216,7 +288,9 @@ def fuse_multimodal_diagnosis(
     is_healthy = profile == "healthy"
     has_leaf = profile != "no_leaf"
     crop_name = str((crop_config or {}).get("crop_name") or "Cây trồng ngoài trời")
-    action = info["action_lettuce"] if _crop_is_lettuce(crop_config) else info["action_chili"]
+    raw_key = raw_class.strip().casefold()
+    use_lettuce_action = raw_key.startswith("lettuce_") or (not raw_key.startswith("chili_") and _crop_is_lettuce(crop_config))
+    action = info["action_lettuce"] if use_lettuce_action else info["action_chili"]
 
     summary = summarize_env_window(env_snapshot, env_history, crop_config)
     cur_temp = summary["temperature"]
