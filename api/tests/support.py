@@ -28,19 +28,18 @@ Base.metadata.create_all(engine)
 with SessionLocal() as db:
     db.add(User(user_id="test-farmer", full_name="Test farmer", role="FARMER",
                 email="demo@smartgreenhouse.local", password_hash=hash_password("Demo@12345678")))
-    db.add_all([Crop(crop_stage_id="crop-chili-vegetative", crop_name="Cây ớt", growth_stage="Vegetative"),
-                Crop(crop_stage_id="crop-lettuce-vegetative", crop_name="Cây xà lách", growth_stage="Vegetative")])
+    db.add_all([Crop(crop_stage_id="crop-lettuce-vegetative", crop_name="Cây xà lách", growth_stage="Vegetative")])
     db.commit()
     db.add(Greenhouse(greenhouse_id="garden-outdoor-01", user_id="test-farmer", name="Test garden",
-                      crop_stage_id="crop-chili-vegetative", area_sqm=30))
+                      crop_stage_id="crop-lettuce-vegetative", area_sqm=30))
     db.commit()
-    db.add(GreenhouseArea(area_id="area-chili-01", greenhouse_id="garden-outdoor-01",
-                          crop_stage_id="crop-chili-vegetative", name="Test chili", area_sqm=10))
+    db.add(GreenhouseArea(area_id="area-lettuce-01", greenhouse_id="garden-outdoor-01",
+                          crop_stage_id="crop-lettuce-vegetative", name="Test lettuce", area_sqm=10))
     db.commit()
-    db.add_all([Device(device_id="ESP32CAM-CHILI-01", device_type="CAMERA_NODE", status="ACTIVE",
-                       greenhouse_id="garden-outdoor-01", area_id="area-chili-01"),
+    db.add_all([Device(device_id="ESP32CAM-LETTUCE-01", device_type="CAMERA_NODE", status="ACTIVE",
+                       greenhouse_id="garden-outdoor-01", area_id="area-lettuce-01"),
                 Device(device_id="SENSOR-TEST", device_type="SENSOR_NODE", status="ACTIVE",
-                       greenhouse_id="garden-outdoor-01", area_id="area-chili-01")])
+                       greenhouse_id="garden-outdoor-01", area_id="area-lettuce-01")])
     db.commit()
     for i in range(13):
         db.add(SensorLog(log_id=f"test-sensor-{i}", device_id="SENSOR-TEST", temperature=25,

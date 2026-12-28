@@ -1,6 +1,6 @@
 # PBL4 — Hệ thống Giám sát Khu vườn Ngoài trời & Chẩn đoán Bệnh Đa phương thức
 
-Hệ thống IoT + AI Đa phương thức (CNN + DHT22 + Cảm biến ánh sáng) dành cho **khu vườn trồng ngoài trời** (Cây ớt, Cây xà lách), tổ chức theo mô hình **MVC**.
+Hệ thống IoT + AI Đa phương thức (MobileNetV2 8 lớp + DHT22 + Cảm biến ẩm đất + Cảm biến ánh sáng) dành cho **khu vườn trồng Cây xà lách ngoài trời (*Lactuca sativa*)**, tổ chức theo mô hình **MVC**.
 
 ## Cấu trúc thư mục (MVC)
 

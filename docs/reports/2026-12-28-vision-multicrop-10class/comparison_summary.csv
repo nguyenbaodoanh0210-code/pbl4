@@ -1,5 +1,0 @@
-Model,Split,Accuracy (10 lớp),Macro-F1 (10 lớp),Presence Bal. Acc,Disease Acc (có lá),Chili Acc (5 lớp),Lettuce Acc (4 lớp)
-cnn,val,55.36,40.35,92.82,43.09,44.93,40.74
-cnn,test,54.97,36.62,94.29,41.27,40.85,41.82
-mobilenetv2,val,80.95,71.57,98.89,74.8,79.71,68.52
-mobilenetv2,test,80.7,71.27,98.49,74.6,80.28,67.27

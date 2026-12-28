@@ -53,7 +53,7 @@ class CameraCaptureTests(unittest.TestCase):
 
     def upload(self):
         return self.client.post("/api/camera/diagnose", headers=self.headers,
-            data={"greenhouse_id": "garden-outdoor-01", "area_id": "area-chili-01"},
+            data={"greenhouse_id": "garden-outdoor-01", "area_id": "area-lettuce-01"},
             files={"file": ("leaf.jpg", self.photo, "image/jpeg")})
 
     def test_multipart_upload_has_log_and_real_response_fields(self):
@@ -81,21 +81,21 @@ class CameraCaptureTests(unittest.TestCase):
     def test_capture_contract_and_upload_correlation_are_idempotent(self):
         with patch.object(svc, "publish_mqtt_json", return_value={"published": True}) as publish:
             sent = self.client.post("/api/camera/capture-trigger", headers=self.headers,
-                json={"greenhouse_id": "garden-outdoor-01", "device_id": "ESP32CAM-CHILI-01"})
+                json={"greenhouse_id": "garden-outdoor-01", "device_id": "ESP32CAM-LETTUCE-01"})
         self.assertEqual(sent.status_code, 200, sent.text)
         request_id = sent.json()["capture_id"]
         payload = publish.call_args.args[1]
         self.assertEqual(payload["command"], "CAPTURE")
         self.assertEqual(payload["capture_id"], request_id)
-        self.assertEqual(payload["device_id"], "ESP32CAM-CHILI-01")
+        self.assertEqual(payload["device_id"], "ESP32CAM-LETTUCE-01")
         self.assertIn("expires_at", payload)
-        signed = f"{request_id}|ESP32CAM-CHILI-01|garden-outdoor-01|MANUAL|{payload['expires_at']}"
+        signed = f"{request_id}|ESP32CAM-LETTUCE-01|garden-outdoor-01|MANUAL|{payload['expires_at']}"
         self.assertEqual(payload["signature"], hmac.new(b"camera-test-secret", signed.encode(), hashlib.sha256).hexdigest())
         path = "/api/camera/logs/" + request_id
         self.assertEqual(self.client.get(path, headers=self.headers).status_code, 404)
         for _ in range(2):
             upload = self.client.post("/api/camera/diagnose", headers={"X-Device-Token": "camera-test-secret"},
-                data={"device_id": "ESP32CAM-CHILI-01", "capture_id": request_id, "trigger_type": "MANUAL"},
+                data={"device_id": "ESP32CAM-LETTUCE-01", "capture_id": request_id, "trigger_type": "MANUAL"},
                 files={"file": ("leaf.jpg", self.photo, "image/jpeg")})
             self.assertEqual(upload.status_code, 201, upload.text)
             self.assertEqual(upload.json()["camera_log"]["log_id"], request_id)
@@ -105,7 +105,7 @@ class CameraCaptureTests(unittest.TestCase):
     def test_failed_broker_does_not_claim_dispatch(self):
         with patch.object(svc, "publish_mqtt_json", return_value={"published": False, "error": "offline"}):
             result = self.client.post("/api/camera/capture-trigger", headers=self.headers,
-                json={"greenhouse_id": "garden-outdoor-01", "device_id": "ESP32CAM-CHILI-01"})
+                json={"greenhouse_id": "garden-outdoor-01", "device_id": "ESP32CAM-LETTUCE-01"})
         self.assertFalse(result.json()["dispatched"])
 
     def test_sensor_or_inactive_device_cannot_capture(self):
@@ -115,7 +115,7 @@ class CameraCaptureTests(unittest.TestCase):
             self.assertEqual(result.status_code, 422)
             publish.assert_not_called()
         with SessionLocal() as db:
-            camera = db.get(Device, "ESP32CAM-CHILI-01")
+            camera = db.get(Device, "ESP32CAM-LETTUCE-01")
             camera.status = "INACTIVE"
             with self.assertRaises(Exception):
                 svc.validate_camera_binding(camera, db.get(Greenhouse, "garden-outdoor-01"))
@@ -123,7 +123,7 @@ class CameraCaptureTests(unittest.TestCase):
     def test_device_upload_requires_registered_camera_and_matching_garden(self):
         h = {"X-Device-Token": "camera-test-secret", "Content-Type": "image/jpeg"}
         for query in ("greenhouse_id=garden-outdoor-01", "device_id=SENSOR-TEST",
-                      "device_id=ESP32CAM-CHILI-01&greenhouse_id=camera-other-garden"):
+                      "device_id=ESP32CAM-LETTUCE-01&greenhouse_id=camera-other-garden"):
             result = self.client.post("/api/camera/diagnose?" + query, headers=h, content=self.photo)
             self.assertIn(result.status_code, (404, 422), result.text)
         self.model.assert_not_called()
@@ -140,7 +140,7 @@ class CameraCaptureTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(svc._fetch_sensor_context(db, "garden-outdoor-01", "missing-area", 60), (None, []))
             db.query(SensorLog).filter_by(device_id="SENSOR-TEST").update({"timestamp": datetime.now(timezone.utc)-timedelta(hours=2)})
-            self.assertEqual(svc._fetch_sensor_context(db, "garden-outdoor-01", "area-chili-01", 60), (None, []))
+            self.assertEqual(svc._fetch_sensor_context(db, "garden-outdoor-01", "area-lettuce-01", 60), (None, []))
             db.rollback()
 
     def test_database_failure_removes_new_file(self):
@@ -157,12 +157,12 @@ class CameraCaptureTests(unittest.TestCase):
         with SessionLocal() as db, patch.object(svc, "publish_mqtt_json", return_value={"published": True}) as publish:
             device = db.get(Device, "SENSOR-TEST")
             garden = db.get(Greenhouse, "garden-outdoor-01")
-            area = db.get(GreenhouseArea, "area-chili-01")
+            area = db.get(GreenhouseArea, "area-lettuce-01")
             latest = db.query(SensorLog).filter_by(device_id=device.device_id).order_by(SensorLog.timestamp.desc()).first()
             thresholds = resolve_effective_thresholds(db, area=area, greenhouse=garden)
             result = _check_abnormal_environment(db, device, garden, area, latest, thresholds)
             self.assertTrue(result["camera_triggered"])
-            self.assertEqual(publish.call_args.args[1]["device_id"], "ESP32CAM-CHILI-01")
+            self.assertEqual(publish.call_args.args[1]["device_id"], "ESP32CAM-LETTUCE-01")
             self.assertEqual(publish.call_args.args[1]["trigger_type"], "ENV_ALERT")
             db.flush()
             self.assertFalse(_check_abnormal_environment(db, device, garden, area, latest, thresholds)["camera_triggered"])

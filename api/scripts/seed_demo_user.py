@@ -36,7 +36,7 @@ def demo_rows(user: dict, prefix: str, anchor: datetime) -> dict[str, list[dict]
     }]
     stages = ("1_Cay_con_DEMO", "2_Phat_trien_than_la_DEMO", "3_Truong_thanh_DEMO")
     crop_names = ("Ớt", "Xà lách", "Cà chua")
-    images = sorted((ROOT / "data/chili_plant_disease/test").rglob("*.jpg"))
+    images = sorted((ROOT / "data/lettuce_plant_disease").rglob("*.jpg"))
     if len(images) < 18:
         raise ValueError("Cần ít nhất 18 ảnh trong dataset ớt hiện có để tạo metadata camera.")
 

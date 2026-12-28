@@ -39,6 +39,5 @@ api/ml_models/irrigation/
 api/ml_models/research/
 api/ml_models/vision_runs/
 api/ml_models/legacy/
-api/ml_models/chili_disease_model*
 api/ml_models/*.log
 frontend/tests/

@@ -61,16 +61,16 @@ Toàn bộ cảm biến và camera được gộp chạy đồng thời trên **
   1. Chuyển sang tab **Chẩn đoán sức khỏe cây**, hướng ống kính ESP32-S3 vào lá cây (hoặc ảnh lá bệnh) rồi bấm **CHỤP ẢNH & CHẨN ĐOÁN BỆNH LÁ**.
   2. Quan sát luồng chạy thực tế: Web gửi lệnh MQTT → ESP32-S3 chụp ảnh JPEG (`VGA`, `CAMERA_GRAB_LATEST`) → POST lên `/api/camera/diagnose` → ảnh mới nhất hiện lên kính ngắm kèm kết quả phân tích.
 - **Thuyết minh:**
-  - Nếu chỉ dùng CNN đơn lẻ (tập dữ liệu 500 ảnh lá ớt, 5 lớp, độ chính xác 70%), mô hình dễ nhầm lẫn đốm lá với cháy nắng hoặc vết bẩn.
-  - **Tầng Multimodal Fusion (`multimodal_service.py`)** đối chiếu kết quả CNN với dữ liệu môi trường 60 phút gần nhất:
-    - Khi CNN nghi nấm (`leaf spot` / `fungal`) kèm độ ẩm ≥ 85% kéo dài và ánh sáng yếu (≤ 8.000 Lux) → **củng cố độ tin cậy +12%** (chỉ ẩm cao tăng **+7%**).
+  - Nếu chỉ dùng CNN đơn lẻ, mô hình dễ nhầm lẫn các vết đốm bệnh trên lá xà lách với cháy nắng hoặc nền ảnh không có lá.
+  - **Mô hình MobileNetV2 8 lớp thuần Cây xà lách** (`79,43%` Accuracy, `76,79%` Macro-F1, `98,68%` Balanced Acc lọc `no_leaf`) kết hợp **Tầng Multimodal Fusion (`multimodal_service.py`)** đối chiếu với dữ liệu môi trường 60 phút gần nhất:
+    - Khi CNN nghi nấm (`lettuce_downy_mildew`, `lettuce_powdery_mildew`, `lettuce_septoria_blight`) kèm độ ẩm ≥ 85% kéo dài và ánh sáng yếu → **củng cố độ tin cậy +12%** (chỉ ẩm cao tăng **+7%**).
     - Khi môi trường ngoài vườn khô thoáng, đủ sáng → **giảm độ tin cậy −8%** để hạn chế báo động giả.
-    - Khi lá vẫn `healthy` nhưng trời ẩm ướt thiếu sáng kéo dài → **phát cảnh báo phòng ngừa sớm** khuyên tạm ngưng tưới chiều tối.
+    - Khi lá vẫn `lettuce_healthy` nhưng trời ẩm ướt thiếu sáng kéo dài → **phát cảnh báo phòng ngừa sớm** khuyên tạm ngưng tưới chiều tối.
 
 ### Màn hình 5 — Cảnh báo, Khuyến nghị & Quản lý luống (`Alerts, Advice & Gardens`)
 - **Thao tác:**
   1. Mở tab **Thông báo & Cảnh báo** và **Hướng dẫn chăm sóc**: xem cảnh báo tự động sinh ra khi phát hiện bệnh (độ tin cậy sau hợp nhất ≥ 65%, mức `CRITICAL` nếu ≥ 80%), bấm **Áp dụng khuyến nghị** (`PENDING` → `APPLIED`).
-  2. Lướt nhanh tab **Khu vườn & Cây trồng** để cho thấy khả năng quản lý riêng từng luống (**Cây ớt**, **Cây xà lách**) và tùy chỉnh ngưỡng sinh thái.
+  2. Lướt nhanh tab **Khu vườn & Cây trồng** để cho thấy khả năng quản lý riêng từng luống **Cây xà lách** (theo 3 giai đoạn: Gieo hạt, Sinh trưởng, Thu hoạch) và tùy chỉnh ngưỡng sinh thái.
 
 ---
 
@@ -85,9 +85,9 @@ Mở PowerShell tại `D:\PBL4\api` và chạy:
 ### Phương án B — Upload trực tiếp 3 ảnh mẫu trên tab Chẩn đoán
 Bấm mục **Hoặc tải ảnh từ tệp máy tính (Dự phòng kiểm thử)** và chọn sẵn 1 trong 3 ảnh có độ nhận diện cao nhất:
 
-1. **Lá ớt khỏe mạnh (`healthy`):** `api\data\chili_plant_disease\test\healthy\Cabai sehat003.jpg`
-2. **Lá ớt vàng lá (`yellowish` — F1 95,2%):** `api\data\chili_plant_disease\test\unhealthy\yellowish\yellowish01.jpg`
-3. **Lá ớt xoăn lá (`leaf curl` — F1 80,0%):** `api\data\chili_plant_disease\test\unhealthy\leaf curl\download (11).jpg`
+1. **Lá xà lách khỏe mạnh (`lettuce_healthy` — F1 93,33%):** `api\tests\fixtures\sample_lettuce_healthy.jpg`
+2. **Lá xà lách bệnh sương mai (`lettuce_downy_mildew`):** `api\tests\fixtures\sample_lettuce_diseased.jpg`
+3. **Các ảnh mẫu đủ 8 lớp Xà lách:** `api\data\vision_external\prepared_lettuce_8class\sample_*.jpg`
 
 *(Nếu máy báo cáo chưa cài TensorFlow, đảm bảo `ALLOW_DEMO_VISION_FALLBACK=true` đang bật trong `api/.env` để tránh lỗi HTTP 503).*
 
@@ -100,5 +100,5 @@ Bấm mục **Hoặc tải ảnh từ tệp máy tính (Dự phòng kiểm thử
 | **Tại sao gộp cả Camera và 3 cảm biến trên 1 mạch ESP32-S3?** | ESP32-S3 N16R8 có chip lõi kép, 8 MB PSRAM và bộ ADC 12-bit độc lập nên dư sức xử lý đồng thời Camera + DHT22 + độ ẩm đất + ánh sáng, giúp giảm chi phí phần cứng, đơn giản hóa cấp nguồn và đồng bộ dữ liệu tập trung hơn. |
 | **Chưa có máy bơm thật thì chứng minh điều khiển tự động thế nào?** | Toàn bộ kiến trúc điều khiển 2 chiều (API kiểm tra chế độ `AUTO`/`MANUAL`, lưu vết `actuator_logs`, gửi lệnh MQTT xuống mạch) đã hoàn chỉnh 100% và minh chứng trực tiếp qua Serial Monitor của ESP32-S3; khi triển khai thực tế chỉ cần nối thêm 1 module Relay 5V vào chân GPIO trống. |
 | **Tại sao chọn PostgreSQL thay vì MySQL?** | PostgreSQL mã nguồn mở, hỗ trợ mạnh kiểu `JSONB` (lưu `cnn_scores`, `env_window_summary`, `auto_rules`) và ràng buộc `CHECK` chặt chẽ cho 11 bảng quan hệ IoT + AI. |
-| **Độ chính xác CNN mới 70% thì có đáng tin không?** | Tập dữ liệu lá ớt hiện có 500 ảnh và huấn luyện từ đầu nên lớp `leaf spot` còn hạn chế; đó là lý do nhóm xây dựng tầng **Multimodal Fusion** kết hợp độ ẩm và ánh sáng thực tế để lọc báo động giả, đồng thời có thể nâng cấp trọng số model mà không cần sửa kiến trúc hệ thống. |
+| **Mô hình AI nhận diện bệnh lá xà lách đạt hiệu năng thế nào?** | MobileNetV2 8 lớp (7 lớp Xà lách + `no_leaf`, huấn luyện trên 1.378 ảnh sạch đã khử trùng lặp 0% rò rỉ) đạt **79,43% Accuracy**, **76,79% Macro-F1** (vượt Small CNN +24,02%), chặn báo giả `no_leaf` đạt **98,68%**, và kết hợp tầng **Multimodal Fusion** với cảm biến môi trường để lọc báo động giả. |
    
