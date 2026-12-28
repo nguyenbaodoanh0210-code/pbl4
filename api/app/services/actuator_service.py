@@ -391,9 +391,13 @@ def evaluate_auto_actuators(db, device, sensor_log, thresholds=None):
 
 def enforce_timeouts(db, now=None):
     now = now or datetime.now(timezone.utc)
+    fb_url = bool(firebase_settings()["database_url"])
     rows = db.query(ActuatorState).filter_by(is_on=True).with_for_update().all()
     for item in rows:
         rule = policy(item)
+        if fb_url and rule is None:
+            # ESP32-S3 sensor_pump owns timeouts & safety locks on-device via Firebase RTDB.
+            continue
         start = latest_start(db, item)
         overdue = not start or (now-utc(start.created_at)).total_seconds() >= (start.duration_seconds or 120)
         problem = start_problem(db, item, rule, now)
