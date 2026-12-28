@@ -1,4 +1,4 @@
-"""Optional image-disease inference for the Chili Plant Disease dataset."""
+"""Image-disease inference for the Lettuce (Lactuca sativa) 8-class dataset (+ no_leaf)."""
 
 from functools import lru_cache
 import json

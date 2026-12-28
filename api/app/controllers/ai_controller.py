@@ -30,7 +30,7 @@ def predict_fertilizer():
         }
     },
 )
-async def predict_chili_disease(request: Request):
+async def predict_plant_disease(request: Request):
     """Classify one raw JPEG/PNG request body without storing the image."""
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type not in {"image/jpeg", "image/png"}:

@@ -151,7 +151,7 @@ export function render() {
     : creatingDev
       ? 'Đăng ký thiết bị NodeMCU v2.0.0, ESP32-CAM hoặc Bơm nước.'
       : creatingArea || editingArea
-        ? 'Thiết lập giống cây mẫu (Ớt/Xà lách) và tùy chỉnh ngưỡng cảnh báo nông học.'
+        ? 'Thiết lập giống Cây xà lách (theo giai đoạn) và tùy chỉnh ngưỡng cảnh báo nông học.'
         : detail
           ? (detail.location || 'Chưa có vị trí') +
             ' · ' +

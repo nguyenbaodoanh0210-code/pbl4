@@ -324,9 +324,9 @@ export function CameraPanel({
         />
       }
     >
-      <Text style={s.title}>Camera AI 6 lớp</Text>
+      <Text style={s.title}>Camera AI 8 lớp Xà lách</Text>
       <Text style={s.hint}>
-        Nhận diện bệnh lá ớt + phát hiện ảnh không có lá (`no_leaf`) kết hợp dữ
+        Nhận diện 7 lớp bệnh lá xà lách + phát hiện ảnh không có lá (`no_leaf`) kết hợp dữ
         liệu thời tiết.
       </Text>
       <Note text={error} error />

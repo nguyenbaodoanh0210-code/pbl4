@@ -30,8 +30,8 @@ class TestMultimodalFusion(unittest.TestCase):
             env_snapshot,
         ]
         crop = {
-            "crop_name": "Cây ớt",
-            "max_temp": 33.0,
+            "crop_name": "Cây xà lách",
+            "max_temp": 26.0,
             "min_humidity": 55.0,
             "max_humidity": 80.0,
             "fungal_humidity_threshold": 85.0,
@@ -44,14 +44,14 @@ class TestMultimodalFusion(unittest.TestCase):
         self.assertGreater(result["multimodal_confidence"], result["cnn_confidence"])
         self.assertAlmostEqual(result["multimodal_confidence"], 0.92, places=2)
         self.assertIn("89.5%", result["multimodal_reason"])
-        self.assertIn("Cây ớt", result["multimodal_reason"])
-        self.assertIn("lá ớt", result["recommended_action"])
+        self.assertIn("Cây xà lách", result["multimodal_reason"])
+        self.assertIn("xà lách", result["recommended_action"].lower())
 
     def test_fungal_disease_dampened_when_outdoor_environment_is_dry_and_bright(self):
         cnn = {"class_name": "leaf spot", "scores": {"leaf spot": 0.72, "healthy": 0.28}}
         env_snapshot = {"temperature": 29.0, "humidity": 58.0, "light_level": 32000.0}
         crop = {
-            "crop_name": "Cây ớt",
+            "crop_name": "Cây xà lách",
             "max_humidity": 80.0,
             "fungal_humidity_threshold": 85.0,
             "fungal_light_threshold": 8000.0,
@@ -81,7 +81,7 @@ class TestMultimodalFusion(unittest.TestCase):
     def test_no_leaf_prediction_skips_weather_boost_and_marks_has_leaf_false(self):
         cnn = {"class_name": "no_leaf", "scores": {"no_leaf": 0.94, "healthy": 0.04, "leaf spot": 0.02}}
         env_snapshot = {"temperature": 24.0, "humidity": 92.0, "light_level": 2000.0}
-        result = fuse_multimodal_diagnosis(cnn, env_snapshot, [env_snapshot], {"crop_name": "Cây ớt"})
+        result = fuse_multimodal_diagnosis(cnn, env_snapshot, [env_snapshot], {"crop_name": "Cây xà lách"})
         self.assertFalse(result["is_healthy"])
         self.assertFalse(result["has_leaf"])
         self.assertEqual(result["final_diagnosis"], "Không phát hiện lá cây trong ảnh")
@@ -89,7 +89,7 @@ class TestMultimodalFusion(unittest.TestCase):
         self.assertIn("không phát hiện lá cây", result["multimodal_reason"].lower())
 
     def test_lettuce_multicrop_classes_fuse_with_lettuce_guidance(self):
-        cnn_bad = {"class_name": "lettuce_unhealthy", "scores": {"lettuce_unhealthy": 0.80, "lettuce_healthy": 0.20}}
+        cnn_bad = {"class_name": "lettuce_downy_mildew", "scores": {"lettuce_downy_mildew": 0.80, "lettuce_healthy": 0.20}}
         env_snapshot = {"temperature": 22.0, "humidity": 90.0, "light_level": 3000.0}
         crop = {
             "crop_name": "Cây xà lách",
@@ -99,7 +99,7 @@ class TestMultimodalFusion(unittest.TestCase):
         res_bad = fuse_multimodal_diagnosis(cnn_bad, env_snapshot, [env_snapshot, env_snapshot], crop)
         self.assertFalse(res_bad["is_healthy"])
         self.assertTrue(res_bad["has_leaf"])
-        self.assertIn("xà lách", res_bad["final_diagnosis"].lower())
+        self.assertIn("sương mai", res_bad["final_diagnosis"].lower())
         self.assertAlmostEqual(res_bad["multimodal_confidence"], 0.92, places=2)
         self.assertIn("xà lách", res_bad["recommended_action"].lower())
 
@@ -137,11 +137,9 @@ class TestMultimodalFusion(unittest.TestCase):
 
 class TestCameraPipelineIntegration(unittest.TestCase):
     def test_end_to_end_camera_diagnosis_persists_and_alerts(self):
-        sample_images = sorted(
-            (API_ROOT / "data" / "chili_plant_disease" / "test" / "unhealthy" / "leaf spot").glob("*.jpg")
-        )
-        self.assertTrue(sample_images, "Expected at least one sample chili image in test dataset")
-        image_bytes = sample_images[0].read_bytes()
+        sample_path = API_ROOT / "tests" / "fixtures" / "sample_lettuce_diseased.jpg"
+        self.assertTrue(sample_path.is_file(), "Expected sample lettuce fixture image")
+        image_bytes = sample_path.read_bytes()
 
         def fake_cnn(raw_bytes: bytes, content_type: str | None = None) -> dict:
             return {
