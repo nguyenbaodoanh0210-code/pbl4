@@ -20,7 +20,7 @@ class CameraCaptureTests(unittest.TestCase):
     def setUpClass(cls):
         cls.client = TestClient(app)
         cls.headers = {"Authorization": "Bearer " + create_access_token("test-farmer")[0]}
-        cls.photo = next(Path("data/chili_plant_disease/test").rglob("*.jpg")).read_bytes()
+        cls.photo = Path("tests/fixtures/sample_lettuce_healthy.jpg").read_bytes()
         with SessionLocal() as db:
             db.add(User(user_id="camera-other-user", full_name="Other", role="FARMER", email="other-camera@example.test"))
             db.commit()

@@ -12,18 +12,6 @@ import { gardenPicker, pill } from './components.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const DISEASE_LABELS = {
-  healthy: 'Lá khỏe mạnh',
-  leaf_curl: 'Xoăn lá',
-  'leaf curl': 'Xoăn lá',
-  leaf_spot: 'Đốm lá',
-  'leaf spot': 'Đốm lá',
-  whitefly: 'Bọ phấn trắng',
-  yellowish: 'Vàng lá',
-  chili_healthy: 'Lá ớt khỏe mạnh',
-  chili_leaf_curl: 'Ớt — Xoăn lá',
-  chili_leaf_spot: 'Ớt — Nấm đốm lá',
-  chili_whitefly: 'Ớt — Bọ phấn trắng',
-  chili_yellowish: 'Ớt — Vàng lá',
   lettuce_healthy: 'Lá xà lách khỏe mạnh',
   lettuce_bacterial: 'Xà lách — Đốm vi khuẩn',
   lettuce_downy_mildew: 'Xà lách — Sương mai',
@@ -31,34 +19,20 @@ const DISEASE_LABELS = {
   lettuce_septoria_blight: 'Xà lách — Đốm lá Septoria',
   lettuce_viral: 'Xà lách — Virus khảm lá',
   lettuce_wilt_blight: 'Xà lách — Cháy mép / Héo rũ',
-  lettuce_leaf_blight: 'Xà lách — Đốm/Phấn trắng/Cháy lá',
-  lettuce_unhealthy: 'Xà lách — Bệnh lá',
   no_leaf: 'Không có lá trong ảnh',
+  healthy: 'Lá khỏe mạnh',
 };
 
 const DISEASE_SEVERITY = {
-  healthy: 'ok',
-  chili_healthy: 'ok',
   lettuce_healthy: 'ok',
+  healthy: 'ok',
   no_leaf: 'muted',
-  leaf_curl: 'warn',
-  'leaf curl': 'warn',
-  leaf_spot: 'warn',
-  'leaf spot': 'warn',
-  chili_leaf_curl: 'warn',
-  chili_leaf_spot: 'warn',
   lettuce_bacterial: 'danger',
   lettuce_downy_mildew: 'danger',
   lettuce_powdery_mildew: 'warn',
   lettuce_septoria_blight: 'danger',
   lettuce_viral: 'danger',
   lettuce_wilt_blight: 'warn',
-  lettuce_leaf_blight: 'warn',
-  lettuce_unhealthy: 'danger',
-  whitefly: 'danger',
-  chili_whitefly: 'danger',
-  yellowish: 'danger',
-  chili_yellowish: 'danger',
 };
 
 function diseaseLabel(key) {

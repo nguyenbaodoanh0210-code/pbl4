@@ -1,150 +1,22 @@
-"""Multimodal Logic combining ESP32-CAM CNN disease predictions with DHT22 + LDR Light data."""
+"""Multimodal Logic combining ESP32-CAM Lettuce 8-class CNN predictions with DHT22 + Soil + Light data."""
 
 from __future__ import annotations
 
 from typing import Any
 
 
-MODEL_VERSION = "chili_cnn_v1+multimodal_v1"
+MODEL_VERSION = "lettuce_mobilenetv2_v2+multimodal_v1"
 
 DISEASE_CATALOG: dict[str, dict[str, Any]] = {
-    "bacterial": {
-        "label_vi": "Dấu hiệu bệnh do vi khuẩn",
-        "profile": "bacterial",
-        "action_chili": "Kiểm tra trực tiếp vết bệnh trên lá ớt, vệ sinh dụng cụ và theo dõi ảnh chụp tiếp theo.",
-        "action_lettuce": "Kiểm tra trực tiếp lá xà lách và đối chiếu thêm trước khi xử lý.",
-    },
-    "healthy": {
-        "label_vi": "Khỏe mạnh",
-        "profile": "healthy",
-        "action_chili": "Tiếp tục duy trì chế độ tưới gốc buổi sáng và theo dõi định kỳ trên Cây ớt.",
-        "action_lettuce": "Tiếp tục duy trì tưới ẩm vừa phải và thoáng gió cho luống Cây xà lách.",
-    },
-    "leaf spot": {
-        "label_vi": "Nấm đốm lá (Leaf Spot)",
-        "profile": "fungal",
-        "action_chili": (
-            "Cắt tỉa lá ớt bị đốm nặng, tạm ngưng bơm tưới vào chiều tối để giảm ẩm bề mặt lá, "
-            "tạo thông thoáng tự nhiên ngoài trời và theo dõi lại sau 24 giờ."
-        ),
-        "action_lettuce": (
-            "Loại bỏ lá xà lách bị đốm, tạm ngưng bơm tưới phun lên lá, "
-            "giữ luống thoát nước tốt và tránh đọng nước ban đêm."
-        ),
-    },
-    "fungal": {
-        "label_vi": "Nấm bệnh (Fungal)",
-        "profile": "fungal",
-        "action_chili": (
-            "Tỉa thưa tán Cây ớt để tăng thông thoáng tự nhiên, tạm ngưng bơm tưới khi độ ẩm > 80% "
-            "và xử lý sinh học phòng nấm nếu vết bệnh lan rộng."
-        ),
-        "action_lettuce": (
-            "Tỉa bỏ lá nhiễm nấm, tạm ngưng bơm tưới ngay và giữ luống Xà lách thoáng ráo."
-        ),
-    },
-    "yellowish": {
-        "label_vi": "Vàng lá (Yellowish)",
-        "profile": "yellowish",
-        "action_chili": (
-            "Kiểm tra tình trạng úng nước hoặc thiếu nắng ngoài trời của Cây ớt, "
-            "điều chỉnh chu kỳ tưới và bổ sung dinh dưỡng cân đối nếu lá tiếp tục vàng."
-        ),
-        "action_lettuce": (
-            "Kiểm tra độ thoát nước và cường độ ánh sáng luống Xà lách, "
-            "loại bỏ lá già úa để tránh phát sinh nấm thứ cấp."
-        ),
-    },
-    "leaf curl": {
-        "label_vi": "Xoăn lá (Leaf Curl)",
-        "profile": "heat_pest",
-        "action_chili": (
-            "Kiểm tra mặt dưới lá ớt xem có bọ trĩ/nhện đỏ không, tăng tưới mát gốc khi trời nắng gắt "
-            "và cách ly cây bị xoăn lá nặng."
-        ),
-        "action_lettuce": (
-            "Che nắng nhẹ giờ cao điểm trưa, kiểm tra sâu chích hút và giữ ẩm ổn định cho Cây xà lách."
-        ),
-    },
-    "whitefly": {
-        "label_vi": "Bọ phấn trắng (Whitefly)",
-        "profile": "heat_pest",
-        "action_chili": (
-            "Kiểm tra mặt dưới lá ớt, đặt bẫy dính vàng quanh khu vườn ngoài trời "
-            "và rửa lá bằng nước sạch vào sáng sớm."
-        ),
-        "action_lettuce": (
-            "Dùng bẫy dính vàng sinh học xung quanh luống Xà lách và kiểm tra lá non hàng ngày."
-        ),
-    },
-    "chili_healthy": {
-        "label_vi": "Khỏe mạnh (Lá ớt)",
-        "profile": "healthy",
-        "action_chili": "Tiếp tục duy trì chế độ tưới gốc buổi sáng và theo dõi định kỳ trên Cây ớt.",
-        "action_lettuce": "Tiếp tục duy trì chế độ tưới gốc buổi sáng và theo dõi định kỳ trên Cây ớt.",
-    },
-    "chili_leaf_curl": {
-        "label_vi": "Xoăn lá ớt (Leaf Curl)",
-        "profile": "heat_pest",
-        "action_chili": (
-            "Kiểm tra mặt dưới lá ớt xem có bọ trĩ/nhện đỏ không, tăng tưới mát gốc khi trời nắng gắt "
-            "và cách ly cây bị xoăn lá nặng."
-        ),
-        "action_lettuce": (
-            "Kiểm tra mặt dưới lá ớt xem có bọ trĩ/nhện đỏ không, tăng tưới mát gốc khi trời nắng gắt "
-            "và cách ly cây bị xoăn lá nặng."
-        ),
-    },
-    "chili_leaf_spot": {
-        "label_vi": "Nấm đốm lá ớt (Leaf Spot)",
-        "profile": "fungal",
-        "action_chili": (
-            "Cắt tỉa lá ớt bị đốm nặng, tạm ngưng bơm tưới vào chiều tối để giảm ẩm bề mặt lá, "
-            "tạo thông thoáng tự nhiên ngoài trời và theo dõi lại sau 24 giờ."
-        ),
-        "action_lettuce": (
-            "Cắt tỉa lá ớt bị đốm nặng, tạm ngưng bơm tưới vào chiều tối để giảm ẩm bề mặt lá, "
-            "tạo thông thoáng tự nhiên ngoài trời và theo dõi lại sau 24 giờ."
-        ),
-    },
-    "chili_whitefly": {
-        "label_vi": "Bọ phấn trắng trên ớt (Whitefly)",
-        "profile": "heat_pest",
-        "action_chili": (
-            "Kiểm tra mặt dưới lá ớt, đặt bẫy dính vàng quanh khu vườn ngoài trời "
-            "và rửa lá bằng nước sạch vào sáng sớm."
-        ),
-        "action_lettuce": (
-            "Kiểm tra mặt dưới lá ớt, đặt bẫy dính vàng quanh khu vườn ngoài trời "
-            "và rửa lá bằng nước sạch vào sáng sớm."
-        ),
-    },
-    "chili_yellowish": {
-        "label_vi": "Vàng lá ớt (Yellowish)",
-        "profile": "yellowish",
-        "action_chili": (
-            "Kiểm tra tình trạng úng nước hoặc thiếu nắng ngoài trời của Cây ớt, "
-            "điều chỉnh chu kỳ tưới và theo dõi độ ẩm đất."
-        ),
-        "action_lettuce": (
-            "Kiểm tra tình trạng úng nước hoặc thiếu nắng ngoài trời của Cây ớt, "
-            "điều chỉnh chu kỳ tưới và theo dõi độ ẩm đất."
-        ),
-    },
     "lettuce_healthy": {
         "label_vi": "Khỏe mạnh (Lá xà lách)",
         "profile": "healthy",
-        "action_chili": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
-        "action_lettuce": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
+        "action": "Tiếp tục duy trì tưới ẩm vừa phải, tránh úng gốc và giữ luống Cây xà lách thoáng gió.",
     },
     "lettuce_bacterial": {
         "label_vi": "Bệnh đốm vi khuẩn xà lách (Bacterial)",
         "profile": "bacterial",
-        "action_chili": (
-            "Cắt bỏ lá xà lách có vết đốm sũng nước màu nâu đen, tránh tưới phun làm bắn giọt nước giữa các cây, "
-            "vệ sinh dụng cụ cắt tỉa và theo dõi trực tiếp độ lan rộng."
-        ),
-        "action_lettuce": (
+        "action": (
             "Cắt bỏ lá xà lách có vết đốm sũng nước màu nâu đen, tránh tưới phun làm bắn giọt nước giữa các cây, "
             "vệ sinh dụng cụ cắt tỉa và theo dõi trực tiếp độ lan rộng."
         ),
@@ -152,11 +24,7 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
     "lettuce_downy_mildew": {
         "label_vi": "Bệnh sương mai xà lách (Downy Mildew)",
         "profile": "fungal",
-        "action_chili": (
-            "Loại bỏ ngay các lá xà lách có đốm vàng góc cạnh hoặc mốc trắng mặt dưới; "
-            "ngưng hoàn toàn tưới phun lên tán lá vào chiều tối, giữ luống thoáng gió và xử lý phòng nấm sinh học."
-        ),
-        "action_lettuce": (
+        "action": (
             "Loại bỏ ngay các lá xà lách có đốm vàng góc cạnh hoặc mốc trắng mặt dưới; "
             "ngưng hoàn toàn tưới phun lên tán lá vào chiều tối, giữ luống thoáng gió và xử lý phòng nấm sinh học."
         ),
@@ -164,11 +32,7 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
     "lettuce_powdery_mildew": {
         "label_vi": "Bệnh phấn trắng xà lách (Powdery Mildew)",
         "profile": "fungal",
-        "action_chili": (
-            "Tỉa bỏ lá xà lách phủ lớp phấn trắng, tăng thông thoáng và ánh nắng buổi sáng cho luống trồng, "
-            "tưới vào gốc thay vì tưới lên tán lá và theo dõi lại sau 24 giờ."
-        ),
-        "action_lettuce": (
+        "action": (
             "Tỉa bỏ lá xà lách phủ lớp phấn trắng, tăng thông thoáng và ánh nắng buổi sáng cho luống trồng, "
             "tưới vào gốc thay vì tưới lên tán lá và theo dõi lại sau 24 giờ."
         ),
@@ -176,11 +40,7 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
     "lettuce_septoria_blight": {
         "label_vi": "Bệnh đốm lá Septoria xà lách (Septoria Blight)",
         "profile": "fungal",
-        "action_chili": (
-            "Ngắt bỏ các lá xà lách có đốm nâu nhỏ lan rộng, tạm ngưng tưới buổi chiều tối để giữ bề mặt lá khô ráo "
-            "và vệ sinh tàn dư lá rụng quanh luống trồng."
-        ),
-        "action_lettuce": (
+        "action": (
             "Ngắt bỏ các lá xà lách có đốm nâu nhỏ lan rộng, tạm ngưng tưới buổi chiều tối để giữ bề mặt lá khô ráo "
             "và vệ sinh tàn dư lá rụng quanh luống trồng."
         ),
@@ -188,11 +48,7 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
     "lettuce_viral": {
         "label_vi": "Bệnh virus khảm lá xà lách (Viral / Mosaic)",
         "profile": "heat_pest",
-        "action_chili": (
-            "Kiểm tra rệp muội và côn trùng chích hút ở mặt dưới lá xà lách (tác nhân truyền virus), "
-            "đặt bẫy dính vàng quanh luống và nhổ bỏ cây nhiễm nặng để tránh lây lan cả luống."
-        ),
-        "action_lettuce": (
+        "action": (
             "Kiểm tra rệp muội và côn trùng chích hút ở mặt dưới lá xà lách (tác nhân truyền virus), "
             "đặt bẫy dính vàng quanh luống và nhổ bỏ cây nhiễm nặng để tránh lây lan cả luống."
         ),
@@ -200,49 +56,49 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
     "lettuce_wilt_blight": {
         "label_vi": "Bệnh cháy mép / héo rũ lá xà lách (TipBurn & Wilt)",
         "profile": "yellowish",
-        "action_chili": (
+        "action": (
             "Kiểm tra độ ẩm đất và chế độ tưới đều cho luống xà lách (tránh sốc khô-ẩm gây cháy mép TipBurn), "
             "che nắng gắt buổi trưa và loại bỏ lá héo rũ để phòng nấm thứ cấp."
-        ),
-        "action_lettuce": (
-            "Kiểm tra độ ẩm đất và chế độ tưới đều cho luống xà lách (tránh sốc khô-ẩm gây cháy mép TipBurn), "
-            "che nắng gắt buổi trưa và loại bỏ lá héo rũ để phòng nấm thứ cấp."
-        ),
-    },
-    "lettuce_leaf_blight": {
-        "label_vi": "Bệnh đốm / phấn trắng / cháy lá xà lách",
-        "profile": "fungal",
-        "action_chili": (
-            "Cắt tỉa bỏ lá xà lách bị đốm nâu, phấn trắng hoặc cháy mép lá; "
-            "giảm ẩm mặt lá, kiểm tra thoát nước luống trồng và theo dõi sát dấu hiệu lan rộng do vi khuẩn/nấm."
-        ),
-        "action_lettuce": (
-            "Cắt tỉa bỏ lá xà lách bị đốm nâu, phấn trắng hoặc cháy mép lá; "
-            "giảm ẩm mặt lá, kiểm tra thoát nước luống trồng và theo dõi sát dấu hiệu lan rộng do vi khuẩn/nấm."
-        ),
-    },
-    "lettuce_unhealthy": {
-        "label_vi": "Bệnh lá xà lách (Nấm/Cháy lá/Vi khuẩn)",
-        "profile": "fungal",
-        "action_chili": (
-            "Loại bỏ ngay lá xà lách bị đốm, mốc phấn, sương mai hoặc cháy lá; tạm ngưng tưới phun lên lá vào chiều tối, "
-            "giữ luống thoát nước tốt và kiểm tra lây lan sang cây lân cận."
-        ),
-        "action_lettuce": (
-            "Loại bỏ ngay lá xà lách bị đốm, mốc phấn, sương mai hoặc cháy lá; tạm ngưng tưới phun lên lá vào chiều tối, "
-            "giữ luống thoát nước tốt và kiểm tra lây lan sang cây lân cận."
         ),
     },
     "no_leaf": {
         "label_vi": "Không phát hiện lá cây trong ảnh",
         "profile": "no_leaf",
-        "action_chili": (
-            "Không phát hiện lá Cây ớt rõ ràng trong khung hình. "
-            "Hãy điều chỉnh góc đặt ESP32-CAM hướng thẳng vào tán lá, đủ sáng và chụp lại."
-        ),
-        "action_lettuce": (
+        "action": (
             "Không phát hiện lá Cây xà lách rõ ràng trong khung hình. "
-            "Hãy điều chỉnh góc đặt camera hướng thẳng vào luống rau và chụp lại."
+            "Hãy điều chỉnh góc đặt ESP32-CAM hướng thẳng vào luống rau, đủ sáng và chụp lại."
+        ),
+    },
+    # Generic fallbacks for historical camera logs
+    "healthy": {
+        "label_vi": "Khỏe mạnh",
+        "profile": "healthy",
+        "action": "Tiếp tục duy trì tưới ẩm vừa phải và thoáng gió cho luống Cây xà lách.",
+    },
+    "bacterial": {
+        "label_vi": "Dấu hiệu bệnh do vi khuẩn",
+        "profile": "bacterial",
+        "action": "Kiểm tra trực tiếp lá xà lách, vệ sinh dụng cụ cắt tỉa và đối chiếu thêm trước khi xử lý.",
+    },
+    "fungal": {
+        "label_vi": "Nấm bệnh (Fungal)",
+        "profile": "fungal",
+        "action": "Tỉa bỏ lá xà lách nhiễm nấm, tạm ngưng bơm tưới ngay và giữ luống Xà lách thoáng ráo.",
+    },
+    "leaf spot": {
+        "label_vi": "Nấm đốm lá (Leaf Spot)",
+        "profile": "fungal",
+        "action": (
+            "Loại bỏ lá xà lách bị đốm, tạm ngưng bơm tưới phun lên lá, "
+            "giữ luống thoát nước tốt và tránh đọng nước ban đêm."
+        ),
+    },
+    "yellowish": {
+        "label_vi": "Vàng lá / Cháy mép",
+        "profile": "yellowish",
+        "action": (
+            "Kiểm tra độ thoát nước và cường độ ánh sáng luống Xà lách, "
+            "loại bỏ lá già úa để tránh phát sinh nấm thứ cấp."
         ),
     },
 }
@@ -252,35 +108,34 @@ def _clamp(value: float, low: float = 0.0, high: float = 0.99) -> float:
     return round(max(low, min(high, float(value))), 4)
 
 
-def _crop_is_lettuce(crop_config: dict | None) -> bool:
-    name = str((crop_config or {}).get("crop_name") or "").casefold()
-    return "xà lách" in name or "lettuce" in name
-
-
-def _crop_is_chili(crop_config: dict | None) -> bool:
-    name = str((crop_config or {}).get("crop_name") or "").casefold()
-    return "ớt" in name or "chili" in name
-
-
 def _lookup_disease(class_name: str) -> dict[str, Any]:
     key = (class_name or "").strip().casefold()
     if key in DISEASE_CATALOG:
         return DISEASE_CATALOG[key]
-    if key == "ot_dom_vi_khuan":
-        return DISEASE_CATALOG["bacterial"]
+    if "no_leaf" in key:
+        return DISEASE_CATALOG["no_leaf"]
     if "healthy" in key or "khoe" in key:
-        return DISEASE_CATALOG["healthy"]
+        return DISEASE_CATALOG["lettuce_healthy"]
+    if "downy" in key:
+        return DISEASE_CATALOG["lettuce_downy_mildew"]
+    if "powdery" in key:
+        return DISEASE_CATALOG["lettuce_powdery_mildew"]
+    if "septoria" in key:
+        return DISEASE_CATALOG["lettuce_septoria_blight"]
+    if "viral" in key or "virus" in key or "mosaic" in key:
+        return DISEASE_CATALOG["lettuce_viral"]
+    if "wilt" in key or "tipburn" in key or "blight" in key:
+        return DISEASE_CATALOG["lettuce_wilt_blight"]
+    if "bacterial" in key or "vi_khuan" in key:
+        return DISEASE_CATALOG["lettuce_bacterial"]
     if "spot" in key or "fung" in key or "nam" in key:
-        return DISEASE_CATALOG["leaf spot"]
+        return DISEASE_CATALOG["fungal"]
     if "yellow" in key or "vang" in key:
         return DISEASE_CATALOG["yellowish"]
-    if "curl" in key or "xoan" in key:
-        return DISEASE_CATALOG["leaf curl"]
     return {
         "label_vi": class_name or "Bất thường chưa phân loại",
         "profile": "fungal",
-        "action_chili": "Kiểm tra trực tiếp lá Cây ớt và đối chiếu thông số môi trường trước khi xử lý.",
-        "action_lettuce": "Kiểm tra trực tiếp lá Cây xà lách và theo dõi thêm thông số nhiệt độ, độ ẩm, ánh sáng.",
+        "action": "Kiểm tra trực tiếp lá Cây xà lách và theo dõi thêm thông số nhiệt độ, độ ẩm, ánh sáng.",
     }
 
 
@@ -289,11 +144,11 @@ def summarize_env_window(
     env_history: list[dict] | None,
     crop_config: dict | None,
 ) -> dict[str, Any]:
-    """Summarize DHT22 & LDR light metrics over the recent observation window."""
+    """Summarize DHT22 & light metrics over the recent observation window."""
     cfg = crop_config or {}
     fungal_hum = float(cfg.get("fungal_humidity_threshold", 85.0))
-    fungal_light = float(cfg.get("fungal_light_threshold", 8000.0))
-    max_temp = float(cfg.get("max_temp", 33.0))
+    fungal_light = float(cfg.get("fungal_light_threshold", 6000.0))
+    max_temp = float(cfg.get("max_temp", 26.0))
     min_hum = float(cfg.get("min_humidity", 55.0))
     window_minutes = int(cfg.get("fungal_duration_minutes", 60))
 
@@ -366,7 +221,7 @@ def fuse_multimodal_diagnosis(
     crop_config: dict | None = None,
     model_version: str = MODEL_VERSION,
 ) -> dict[str, Any]:
-    """Combine CNN image classification scores with DHT22 + LDR Light environmental context."""
+    """Combine Lettuce 8-class CNN scores with DHT22 + Light environmental context."""
     raw_class = str(cnn_result.get("class_name") or "unknown")
     raw_scores = dict(cnn_result.get("scores") or {})
     cnn_conf = float(raw_scores.get(raw_class, max(raw_scores.values(), default=0.0)))
@@ -377,16 +232,13 @@ def fuse_multimodal_diagnosis(
     is_healthy = profile == "healthy"
     has_leaf = profile != "no_leaf"
     crop_name = str((crop_config or {}).get("crop_name") or "Cây xà lách")
-    raw_key = raw_class.strip().casefold()
-    use_chili_action = raw_key.startswith("chili_") or (not raw_key.startswith("lettuce_") and _crop_is_chili(crop_config))
-    action = info["action_chili"] if use_chili_action else info["action_lettuce"]
+    action = info["action"]
 
     summary = summarize_env_window(env_snapshot, env_history, crop_config)
     cur_temp = summary["temperature"]
     cur_hum = summary["humidity"]
     cur_light = summary["light_level"]
     fungal_hum = summary["fungal_humidity_threshold"]
-    fungal_light = summary["fungal_light_threshold"]
 
     delta = 0.0
     if profile == "no_leaf":
@@ -446,33 +298,33 @@ def fuse_multimodal_diagnosis(
             reason = (
                 f"Hình ảnh nhận diện {info['label_vi']} ({cnn_conf * 100:.1f}%). "
                 f"Nhiệt độ ({cur_temp}°C), độ ẩm ({cur_hum}%) và ánh sáng ({cur_light} Lux) đang ổn định "
-                "→ cần kiểm tra thêm khả năng thoát nước hoặc dinh dưỡng rễ cây."
+                "→ cần kiểm tra thêm chế độ tưới đều và khả năng thoát nước luống Xà lách."
             )
     elif profile == "heat_pest":
         if summary["heat_stress"] or summary["dry_stress"]:
             delta = 0.09
             reason = (
                 f"Hình ảnh phát hiện {info['label_vi']} ({cnn_conf * 100:.1f}%). "
-                f"Thời tiết ngoài vườn đang nóng và khô (nhiệt độ {cur_temp}°C, độ ẩm {cur_hum}%) "
-                f"tại luống {crop_name} → tăng nguy cơ xoăn lá và sâu chích hút (+{delta * 100:.0f}%)."
+                f"Thời tiết ngoài vườn đang nóng hoặc khô (nhiệt độ {cur_temp}°C, độ ẩm {cur_hum}%) "
+                f"tại luống {crop_name} → tăng nguy cơ côn trùng chích hút và lây virus (+{delta * 100:.0f}%)."
             )
         else:
             delta = -0.04
             reason = (
                 f"Hình ảnh phát hiện {info['label_vi']} ({cnn_conf * 100:.1f}%). "
                 f"Nhiệt độ ({cur_temp}°C) và độ ẩm ({cur_hum}%) chưa có dấu hiệu nắng gắt "
-                "→ nên kiểm tra trực tiếp mặt dưới lá cây."
+                "→ nên kiểm tra trực tiếp mặt dưới lá xà lách tìm rệp muội."
             )
     else:  # healthy
         if summary["sustained_high_humidity"] and summary["low_light_detected"]:
             delta = -0.05
             reason = (
-                f"Lá cây hiện tại chưa có vết bệnh ({cnn_conf * 100:.1f}%), nhưng thời tiết đang "
+                f"Lá xà lách hiện tại chưa có vết bệnh ({cnn_conf * 100:.1f}%), nhưng thời tiết đang "
                 f"ẩm ướt {cur_hum:.1f}% (≥{fungal_hum:.0f}%) kèm trời râm thiếu sáng ({cur_light:.0f} Lux) "
                 f"— cảnh báo sớm nguy cơ phát sinh nấm bệnh tại luống {crop_name}."
             )
             action = (
-                f"Cây {crop_name} chưa có vết bệnh rõ nhưng độ ẩm cao kéo dài: "
+                f"Luống {crop_name} chưa có vết bệnh rõ nhưng độ ẩm cao kéo dài: "
                 "nên tạm ngưng bơm tưới nước, tránh tưới lên lá vào chiều tối và kiểm tra lại sau vài giờ."
             )
         else:

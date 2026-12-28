@@ -39,7 +39,7 @@ from .sensor_validation import quality_problems, utc
 
 API_ROOT = Path(__file__).resolve().parents[2]
 UPLOAD_DIR = Path(os.getenv("CAMERA_UPLOAD_DIR", str(API_ROOT / "uploads" / "camera")))
-DATASET_DIR = API_ROOT / "data" / "chili_plant_disease"
+DATASET_DIR = API_ROOT / "data" / "lettuce_plant_disease"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 VALID_TRIGGER_TYPES = {"MANUAL", "SCHEDULED", "ENV_ALERT"}
@@ -57,13 +57,13 @@ def _demo_vision_fallback(image_bytes: bytes, content_type: str | None = None) -
     """Explicit opt-in demo fallback ONLY when ALLOW_DEMO_VISION_FALLBACK=true and TensorFlow is absent."""
     _image_dimensions(image_bytes)
     return {
-        "class_name": "leaf spot",
+        "class_name": "lettuce_downy_mildew",
         "scores": {
-            "leaf spot": 0.78,
-            "yellowish": 0.11,
-            "leaf curl": 0.05,
-            "whitefly": 0.03,
-            "healthy": 0.03,
+            "lettuce_downy_mildew": 0.78,
+            "lettuce_powdery_mildew": 0.10,
+            "lettuce_septoria_blight": 0.06,
+            "lettuce_healthy": 0.04,
+            "no_leaf": 0.02,
         },
         "score_note": "Chế độ demo fallback (ALLOW_DEMO_VISION_FALLBACK=true) do máy chưa cài TensorFlow.",
         "experimental": True,
@@ -138,8 +138,8 @@ def resolve_stored_image_path(image_url: str) -> tuple[Path, str]:
             media = "image/png" if candidate.suffix.lower() == ".png" else "image/jpeg"
             return candidate, media
 
-    # Case 2: Seeded dataset sample image under api/data/chili_plant_disease/
-    if cleaned.startswith("data/chili_plant_disease/"):
+    # Case 2: Seeded dataset sample image under api/data/lettuce_plant_disease/
+    if cleaned.startswith("data/lettuce_plant_disease/"):
         candidate = (API_ROOT / cleaned).resolve()
         try:
             candidate.relative_to(DATASET_DIR.resolve())

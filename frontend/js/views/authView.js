@@ -93,7 +93,7 @@ export function renderAuthScreenMarkup() {
     passwordField('password', 'Mật khẩu *', isRegister ? 'new-password' : 'current-password', isRegister ? 12 : 0) +
     (isRegister ? passwordField('password_confirm', 'Xác nhận mật khẩu *', 'new-password', 12) : '');
   return authLayout(
-    `<span class="auth-card-kicker">KHU VƯỜN NGOÀI TRỜI</span><h2>${isRegister ? 'Tạo một khởi đầu xanh.' : 'Chào mừng trở lại.'}</h2><p class="auth-description">${isRegister ? 'Tạo tài khoản để quản lý khu vườn xà lách ngoài trời của bạn.' : 'Đăng nhập để giám sát môi trường và điều khiển bơm nước.'}</p><p class="auth-required-hint">Dấu * là thông tin bắt buộc.</p><form class="auth-form auth-page-form" data-auth-form="${state.authPage}">` +
+    `<span class="auth-card-kicker">KHU VƯỜN XÀ LÁCH NGOÀI TRỜI</span><h2>${isRegister ? 'Tạo một khởi đầu xanh.' : 'Chào mừng trở lại.'}</h2><p class="auth-description">${isRegister ? 'Tạo tài khoản để quản lý khu vườn xà lách thông minh của bạn.' : 'Đăng nhập để giám sát môi trường và điều khiển bơm nước.'}</p><p class="auth-required-hint">Dấu * là thông tin bắt buộc.</p><form class="auth-form auth-page-form" data-auth-form="${state.authPage}">` +
       (isRegister ? `<label>Họ và tên *<input type="text" name="full_name" maxlength="100" autocomplete="name" required value="${esc(state.authValues.full_name || '')}"></label>` : '') +
       `<label>Email *<input type="email" name="email" maxlength="254" autocomplete="email" required value="${esc(state.authValues.email || '')}"></label>` +
       passwordFields +
