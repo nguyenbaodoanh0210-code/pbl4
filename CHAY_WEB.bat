@@ -42,13 +42,18 @@ echo Nhan Ctrl + C de dung server.
 echo =====================================================================
 echo.
 
-cd api
+cd /d "%~dp0api"
 if not exist ".\venv\Scripts\python.exe" (
     echo Chua co api\venv. Hay cai moi truong API theo README truoc.
     pause
     exit /b 1
 )
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8000 " ^| findstr "LISTENING" 2^>nul') do (
+    echo Dang tat tien trinh server cu tren cong 8000 ^(PID %%p^)...
+    taskkill /F /PID %%p >nul 2>&1
+)
 set ENABLE_MQTT_WORKER=true
-.\venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+start "" /b cmd /c "timeout /t 3 /nobreak >nul && start http://localhost:8000"
+.\venv\Scripts\python.exe -X utf8 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 pause
 endlocal

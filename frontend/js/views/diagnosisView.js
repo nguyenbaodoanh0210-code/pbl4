@@ -6,7 +6,7 @@
  */
 
 import { cameraImageUrl } from '../models/apiClient.js';
-import { esc, fmt, state } from '../models/store.js';
+import { currentGarden, esc, fmt, formatRelativeTime, state } from '../models/store.js';
 import { gardenPicker, pill } from './components.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -120,24 +120,44 @@ function envSnapshot(ctx) {
 
 // ─── ESP32-CAM Viewfinder & Scanner Screen (Centerpiece) ───────────────────────
 
+const CAMERA_RECENT_MS = 30 * 60 * 1000;
+
+function cameraConnectionPill(activeDeviceObj) {
+  if (!activeDeviceObj) {
+    return pill('Chưa có camera hoạt động', 'pill-neutral');
+  }
+  const ts = Date.parse(activeDeviceObj.last_updated || '');
+  if (!activeDeviceObj.last_updated || !Number.isFinite(ts)) {
+    return pill('Chưa nhận tín hiệu từ camera', 'pill-neutral');
+  }
+  const rel = formatRelativeTime(activeDeviceObj.last_updated);
+  const isRecent = (Date.now() - ts) <= CAMERA_RECENT_MS;
+  if (activeDeviceObj.is_online && isRecent) {
+    return pill('Trực tuyến · cập nhật ' + rel, 'pill-ok');
+  }
+  if (activeDeviceObj.is_online) {
+    return pill('Đã kết nối · lần cuối ' + rel, 'pill-warn');
+  }
+  return pill('Ngoại tuyến · lần cuối ' + rel, 'pill-danger');
+}
+
 function renderEsp32CamScanner() {
-  const areas = state.areas[state.greenhouseId] || [];
+  const activeGardenId = state.greenhouseId || currentGarden()?.greenhouse_id || '';
+  const areas = state.areas[activeGardenId] || [];
   if (!areas.some(a => a.area_id === state.cameraAreaId)) state.cameraAreaId = '';
   const camDevices = state.devices.filter(d => ['CAMERA', 'CAMERA_NODE'].includes(d.device_type) &&
-    d.status === 'ACTIVE' && d.greenhouse_id === state.greenhouseId &&
+    d.status === 'ACTIVE' && d.greenhouse_id === activeGardenId &&
     (!state.cameraAreaId || d.area_id === state.cameraAreaId));
-  const activeDevice = camDevices.find(d => d.device_id === state.cameraDeviceId)?.device_id || camDevices[0]?.device_id || '';
+  const activeDeviceObj = camDevices.find(d => d.device_id === state.cameraDeviceId) || camDevices[0] || null;
+  const activeDevice = activeDeviceObj?.device_id || '';
   const busy = state.cameraTriggerBusy || state.diagnosisLoading;
 
-  // Determine current image to display in viewfinder:
-  // 1. Live stream URL if active and enabled
-  // 2. Currently selected diagnosis log image
-  // 3. Most recent camera log image
-  // 4. Default leaf sample
-  const latestLog = [state.diagnosisResult, ...state.cameraLogs].find(log => log?.greenhouse_id === state.greenhouseId);
+  // Determine current snapshot to display in viewfinder:
+  // 1. Currently selected diagnosis log image
+  // 2. Most recent camera log image
+  // 3. Default leaf sample
+  const latestLog = [state.diagnosisResult, ...state.cameraLogs].find(log => log?.greenhouse_id === activeGardenId);
   const currentImgUrl = latestLog ? cameraImageUrl(latestLog.log_id) : '/styles/leaf-sample.jpg';
-  const isStream = state.esp32StreamMode === 'stream' && state.esp32StreamUrl;
-  const feedSrc = isStream ? state.esp32StreamUrl : currentImgUrl;
 
   const areaOptions = areas.map((a) =>
     '<option value="' + esc(a.area_id) + '" ' + (a.area_id === state.cameraAreaId ? 'selected' : '') + '>' + esc(a.name) + '</option>'
@@ -158,7 +178,7 @@ function renderEsp32CamScanner() {
     '<span class="esp32-tag">CAMERA NGOÀI VƯỜN</span>' +
     '</div>' +
     '<div class="esp32-meta-pills">' +
-    pill('Kết nối camera chưa được xác minh', 'pill-neutral') +
+    cameraConnectionPill(activeDeviceObj) +
     '</div>' +
     '</div>' +
 
@@ -177,9 +197,9 @@ function renderEsp32CamScanner() {
     // ── THE VIEWFINDER SCREEN (Màn hình kính ngắm quét) ──
     '<div class="viewfinder-container' + (state.isScanning ? ' is-scanning' : '') + '" id="viewfinder-screen">' +
 
-    // Image Feed / Stream
+    // Snapshot Image Feed
     '<div class="viewfinder-feed-wrap">' +
-    '<img id="viewfinder-feed-img" src="' + esc(feedSrc) + '" alt="Hình ảnh từ Camera" onerror="this.src=\'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22300%22 viewBox=%220 0 400 300%22><rect width=%22400%22 height=%22300%22 fill=%22%23162218%22/><text x=%2250%25%22 y=%2250%25%22 fill=%22%234ade80%22 font-size=%2216%22 font-family=%22sans-serif%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22>Đang chờ tín hiệu từ Camera...</text></svg>\'" />' +
+    '<img id="viewfinder-feed-img" src="' + esc(currentImgUrl) + '" alt="Hình ảnh từ Camera" onerror="this.src=\'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22300%22 viewBox=%220 0 400 300%22><rect width=%22400%22 height=%22300%22 fill=%22%23162218%22/><text x=%2250%25%22 y=%2250%25%22 fill=%22%234ade80%22 font-size=%2216%22 font-family=%22sans-serif%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22>Đang chờ tín hiệu từ Camera...</text></svg>\'" />' +
     '</div>' +
 
     // HUD: Corner brackets [  ]
@@ -198,9 +218,9 @@ function renderEsp32CamScanner() {
 
     // HUD: Top overlay info
     '<div class="hud-top-bar" aria-hidden="true">' +
-    '<div class="hud-item"><span class="hud-dot"></span> ' + (isStream ? 'NGUỒN ẢNH CAMERA' : latestLog ? 'ẢNH ĐÃ LƯU' : 'ẢNH MINH HỌA') + '</div>' +
+    '<div class="hud-item"><span class="hud-dot"></span> ' + (latestLog ? 'ẢNH ĐÃ LƯU' : 'ẢNH MINH HỌA') + '</div>' +
     '<div class="hud-item">Độ nét cao</div>' +
-    '<div class="hud-item">' + (isStream ? 'Phụ thuộc camera' : 'Chờ yêu cầu chụp') + '</div>' +
+    '<div class="hud-item">Chế độ chụp ảnh tĩnh</div>' +
     '</div>' +
 
     // HUD: Bottom overlay info
@@ -234,36 +254,27 @@ function renderEsp32CamScanner() {
 
     (state.cameraTriggerMsg ? '<p class="trigger-msg-box" role="status">' + esc(state.cameraTriggerMsg) + '</p>' : '') +
 
-    // ── STREAM / IP CONFIGURATION TOOLBAR (Nhỏ gọn, tiện lợi) ──
-    '<details class="esp32-stream-config">' +
-    '<summary>⚙️ Cấu hình xem trực tiếp từ Camera</summary>' +
-    '<div class="stream-config-body">' +
-    '<label for="esp32-stream-input">Địa chỉ nguồn ảnh của Camera:' +
-    '<input type="url" id="esp32-stream-input" placeholder="Ví dụ: http://192.168.4.1:81/stream" value="' + esc(state.esp32StreamUrl || '') + '">' +
-    '</label>' +
-    '<div class="stream-config-actions">' +
-    '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-stream">Áp dụng Stream</button>' +
-    '<button type="button" class="btn btn-secondary btn-sm" id="btn-snapshot-mode">Dùng chế độ Chụp tĩnh</button>' +
-    '</div>' +
-    '<small>Camera cần cùng mạng nội bộ. Firmware AI-Thinker hiện trả một ảnh tĩnh mỗi lần tải; chỉ firmware hỗ trợ MJPEG mới có video liên tục.</small>' +
-    '</div>' +
-    '</details>' +
-
     // ── FALLBACK FILE UPLOAD (Dự phòng cho kiểm thử offline) ──
-    '<details class="manual-upload-fallback">' +
+    '<details class="manual-upload-fallback"' + (state.manualUploadOpen ? ' open' : '') + '>' +
     '<summary>📁 Hoặc tải ảnh từ tệp máy tính (Dự phòng kiểm thử)</summary>' +
     '<div class="fallback-upload-body">' +
     '<p class="fallback-note">Dành cho trường hợp nộp ảnh mẫu kiểm thử hoặc ESP32-CAM chưa kết nối WiFi vườn.</p>' +
-    '<form id="diagnose-form" aria-label="Form tải ảnh kiểm thử">' +
-    '<div class="upload-dropzone" id="upload-dropzone" role="button" tabindex="0">' +
+    '<form id="diagnose-form" class="diagnose-upload-form" aria-label="Form tải ảnh kiểm thử">' +
+    '<label for="diagnose-file" class="upload-dropzone" id="upload-dropzone" tabindex="0">' +
     '<p>Kéo thả ảnh kiểm thử vào đây hoặc bấm chọn tệp (.jpg, .png)</p>' +
-    '<div id="upload-preview" class="upload-preview" hidden></div>' +
-    '</div>' +
-    '<input type="file" id="diagnose-file" name="file" accept="image/jpeg,image/png" style="display:none" />' +
-    '<button type="submit" class="btn btn-secondary btn-full" ' + (busy || !state.greenhouseId ? 'disabled' : '') + '>' +
+    (state.selectedDiagnoseFile && state.selectedDiagnosePreviewUrl
+      ? '<div id="upload-preview" class="upload-preview">' +
+        '<img src="' + esc(state.selectedDiagnosePreviewUrl) + '" alt="Ảnh đã chọn" draggable="false" />' +
+        '<span class="preview-name">' + esc(state.selectedDiagnoseFile.name) + '</span>' +
+        '</div>'
+      : '<div id="upload-preview" class="upload-preview" hidden></div>') +
+    '</label>' +
+    '<input type="file" id="diagnose-file" name="file" accept="image/jpeg,image/png" class="sr-only-file" />' +
+    '<button type="submit" class="btn btn-secondary btn-full" ' + (state.diagnosisLoading || !activeGardenId ? 'disabled' : '') + '>' +
     (state.diagnosisLoading ? 'Đang phân tích tệp…' : 'Phân tích tệp ảnh này') +
     '</button>' +
-    (state.diagnosisError ? '<p class="form-error">' + esc(state.diagnosisError) + '</p>' : '') +
+    (state.diagnosisError ? '<p class="form-error" role="alert">' + esc(state.diagnosisError) + '</p>' : '') +
+    (state.cameraUploadProgress && !state.diagnosisError ? '<p class="trigger-msg-box" role="status">' + esc(state.cameraUploadProgress) + '</p>' : '') +
     '</form>' +
     '</div>' +
     '</details>' +
@@ -277,7 +288,7 @@ function renderEsp32CamScanner() {
 function cameraLogCard(log) {
   const imgSrc = cameraImageUrl(log.log_id);
   const diagnosis = log.final_diagnosis || log.cnn_diagnosis || '';
-  const sevCls = severityClass(diagnosis);
+  const sevCls = severityClass(log.cnn_diagnosis || log.final_diagnosis);
   const isSelected = state.diagnosisResult?.log_id === log.log_id;
 
   return (
@@ -301,7 +312,8 @@ function cameraLogCard(log) {
 // ─── Diagnosis Result Card ────────────────────────────────────────────────────
 
 function renderDiagnosisResult() {
-  const r = state.diagnosisResult?.greenhouse_id === state.greenhouseId ? state.diagnosisResult : null;
+  const activeGardenId = state.greenhouseId || currentGarden()?.greenhouse_id || '';
+  const r = state.diagnosisResult?.greenhouse_id === activeGardenId ? state.diagnosisResult : null;
   if (!r) {
     return (
       '<div class="diag-empty">' +
@@ -312,7 +324,7 @@ function renderDiagnosisResult() {
     );
   }
 
-  const sevCls = severityClass(r.final_diagnosis || r.cnn_diagnosis);
+  const sevCls = severityClass(r.cnn_diagnosis || r.final_diagnosis);
   const delta = r.confidence_delta;
   const deltaStr = delta != null
     ? (delta >= 0 ? '+' : '') + fmt(delta * 100, 1) + '%'
@@ -344,6 +356,7 @@ function renderDiagnosisResult() {
       '<div class="diag-row"><span>Chẩn đoán cuối</span><b class="diag-' + sevCls + '">' + esc(diseaseLabel(r.final_diagnosis)) + '</b></div>' +
       '<div class="diag-row"><span>Độ tin cậy tổng thể</span>' + confidenceBar(r.final_confidence) + '</div>' +
       (deltaStr && r.sensor_context ? '<div class="diag-row"><span>Điều chỉnh theo cảm biến</span><b class="delta-' + (delta >= 0 ? 'up' : 'down') + '">' + deltaStr + '</b></div>' : '') +
+      (r.multimodal_reason ? '<p class="diag-rec-text" style="margin-top:8px">' + esc(r.multimodal_reason) + '</p>' : '') +
       '</section>'
     ) : '') +
 
@@ -399,9 +412,10 @@ function renderCameraHistory() {
       '</div>'
     );
   }
+  const activeGardenId = state.greenhouseId || currentGarden()?.greenhouse_id || '';
   return (
     '<div class="cam-log-grid">' +
-    state.cameraLogs.filter(log => log.greenhouse_id === state.greenhouseId).map(cameraLogCard).join('') +
+    state.cameraLogs.filter(log => log.greenhouse_id === activeGardenId).map(cameraLogCard).join('') +
     '</div>'
   );
 }

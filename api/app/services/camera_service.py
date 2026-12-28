@@ -171,7 +171,7 @@ def _fetch_sensor_context(
     """Use fresh, valid measurements in this exact area; never borrow another area's climate."""
     sensor_query = db.query(Device).filter(
         Device.greenhouse_id == greenhouse_id,
-        Device.device_type == "SENSOR_NODE",
+        Device.device_type.in_(["SENSOR_NODE", "SENSOR"]),
         Device.deleted_at.is_(None),
         Device.status == "ACTIVE",
         Device.area_id == area_id,

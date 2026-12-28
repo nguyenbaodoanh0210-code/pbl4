@@ -13,6 +13,7 @@ from ..services import (
     require_greenhouse_access,
     update_actuator_control,
 )
+from ..services.firebase_service import ensure_recent_firebase_sync
 
 router = APIRouter(prefix="/api/greenhouses", tags=["actuators"])
 
@@ -38,6 +39,8 @@ def get_actuators(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if ensure_recent_firebase_sync(1.5):
+        db.expire_all()
     require_greenhouse_access(greenhouse_id, db, current_user)
     return get_garden_actuators_payload(db, greenhouse_id, log_limit=log_limit)
 

@@ -84,6 +84,9 @@ export const state = {
   esp32StreamUrl: localStorage.getItem('ln-esp32-stream') || '',
   esp32StreamMode: 'snapshot', // 'snapshot' | 'stream'
   isScanning: false,
+  manualUploadOpen: false,
+  selectedDiagnoseFile: null,
+  selectedDiagnosePreviewUrl: '',
   // Stage 4C: Crops & Area state
   crops: [],
   creatingArea: false,
@@ -160,6 +163,12 @@ export function clearSession() {
   state.greenhouseId = '';
   state.deviceId = '';
   state.detailId = '';
+  if (state.selectedDiagnosePreviewUrl) {
+    try { URL.revokeObjectURL(state.selectedDiagnosePreviewUrl); } catch {}
+  }
+  state.manualUploadOpen = false;
+  state.selectedDiagnoseFile = null;
+  state.selectedDiagnosePreviewUrl = '';
   sessionStorage.removeItem('ln-access-token');
   localStorage.removeItem('ln-greenhouse');
 }
@@ -196,7 +205,18 @@ export function activeSensorDevice() {
 }
 
 export function latestReading(deviceId) {
-  return state.logs[deviceId]?.[0] || null;
+  const list = state.logs[deviceId];
+  if (!Array.isArray(list) || !list.length) return null;
+  const merged = { ...list[0] };
+  for (const [key] of OUTDOOR_METRICS) {
+    if (merged[key] == null || !Number.isFinite(Number(merged[key]))) {
+      const fallback = list.find(
+        (item) => item && item[key] != null && Number.isFinite(Number(item[key]))
+      );
+      if (fallback) merged[key] = fallback[key];
+    }
+  }
+  return merged;
 }
 
 export function currentGardenAreas(gardenId = currentGarden()?.greenhouse_id) {
@@ -244,10 +264,11 @@ export function getPeriodLogs(device = activeSensorDevice()) {
   if (!all.length) return [];
   const periodDef = PERIODS.find((p) => p[0] === state.period) || PERIODS[1];
   const span = periodDef[2];
-  const newestTs = Math.max(Date.now(), Date.parse(all[0].timestamp) || 0);
+  const newestTs = Math.max(...all.map((item) => Date.parse(item.timestamp) || 0));
   const cutoff = newestTs - span;
   const filtered = all.filter((item) => Date.parse(item.timestamp) >= cutoff);
-  return filtered.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const chosen = filtered.length ? filtered : all;
+  return chosen.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
 export function evaluateMetricStatus(

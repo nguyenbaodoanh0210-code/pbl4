@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 import os
 import threading
+import time
 import uuid
 
 import httpx
@@ -32,20 +33,44 @@ from .firebase_publisher import build_firebase_url, firebase_settings
 logger = logging.getLogger(__name__)
 
 _sync_lock = threading.Lock()
+_sync_exec_lock = threading.Lock()
 _stop_event = threading.Event()
 _sync_thread: threading.Thread | None = None
-_sync_state: dict = {"last_sensors_updated": None}
+_sync_state: dict = {"last_sensors_updated": None, "last_sync_monotonic": 0.0}
 
 
 def _sync_config() -> dict:
     return {
-        "interval_sec": max(1.0, float(os.getenv("FIREBASE_SYNC_INTERVAL_SEC", "3"))),
+        "interval_sec": max(1.0, float(os.getenv("FIREBASE_SYNC_INTERVAL_SEC", "2"))),
         "greenhouse_id": os.getenv("FIREBASE_GREENHOUSE_ID", "garden-outdoor-01").strip(),
         "device_id": os.getenv("FIREBASE_SENSOR_DEVICE_ID", "NODEMCU-LETTUCE-01").strip(),
         "stale_seconds": 90.0,
-        "sensor_min_interval_sec": 10.0,
+        "sensor_min_interval_sec": 2.0,
         "user_grace_seconds": 4.0,
     }
+
+
+def _float_close(a: float | None, b: float | None, tol: float = 0.01) -> bool:
+    if a is None and b is None:
+        return True
+    if a is None or b is None:
+        return False
+    return abs(float(a) - float(b)) <= tol
+
+
+def _metrics_differ(
+    row: SensorLog,
+    temperature: float | None,
+    humidity: float | None,
+    soil_moisture: float | None,
+    light_level: float | None,
+) -> bool:
+    return not (
+        _float_close(row.temperature, temperature)
+        and _float_close(row.humidity, humidity)
+        and _float_close(row.soil_moisture, soil_moisture)
+        and _float_close(row.light_level, light_level, tol=0.5)
+    )
 
 
 def _optional_float(data: dict, keys: tuple[str, ...], minimum: float, maximum: float) -> float | None:
@@ -191,10 +216,9 @@ def sync_firebase_sensors(
     cache = state_cache if state_cache is not None else _sync_state
     now = now or datetime.now(timezone.utc)
     raw_last_updated = sensors_data.get("lastUpdated")
-    if not isinstance(raw_last_updated, (int, float)) or isinstance(raw_last_updated, bool):
-        return {"status": "missing_timestamp"}
+    has_numeric_ts = isinstance(raw_last_updated, (int, float)) and not isinstance(raw_last_updated, bool)
+    measured_at = _parse_epoch_ms(raw_last_updated, fallback=now) if has_numeric_ts else now
 
-    measured_at = _parse_epoch_ms(raw_last_updated, fallback=now)
     device = (
         db.query(Device)
         .filter(Device.device_id == device_id, Device.deleted_at.is_(None))
@@ -203,31 +227,13 @@ def sync_firebase_sensors(
     if device is None or device.status != "ACTIVE":
         return {"status": "device_inactive"}
 
-    is_online_now = (now - measured_at).total_seconds() <= 90.0
+    is_online_now = has_numeric_ts and (now - measured_at).total_seconds() <= 90.0
     device_changed = (
         bool(device.is_online) != is_online_now
         or _as_utc(device.last_updated) != measured_at
     )
     device.is_online = is_online_now
     device.last_updated = measured_at
-
-    # Always suppress fake DHT22 default values (e.g., 25.0 / 60.0) when dhtValid is False
-    dht_valid = sensors_data.get("dhtValid")
-    if dht_valid is False:
-        temperature = None
-        humidity = None
-    else:
-        temperature = _optional_float(sensors_data, ("temperature", "temp"), -40.0, 85.0)
-        humidity = _optional_float(sensors_data, ("airHumidity", "humidity", "hum"), 0.0, 100.0)
-
-    soil_moisture = _optional_float(sensors_data, ("soilMoisture", "soil_moisture"), 0.0, 100.0)
-    light_level = _optional_float(sensors_data, ("lightLux", "lightLevel", "light_level"), 0.0, 200000.0)
-
-    has_any_metric = any(v is not None for v in (temperature, humidity, soil_moisture, light_level))
-    if not has_any_metric or raw_last_updated == cache.get("last_sensors_updated"):
-        if device_changed:
-            db.commit()
-        return {"status": "skipped_unchanged", "is_online": is_online_now}
 
     latest_db = (
         db.query(SensorLog)
@@ -236,16 +242,54 @@ def sync_firebase_sensors(
         .first()
     )
     latest_ts = _as_utc(latest_db.timestamp) if latest_db is not None else None
-    if latest_ts is not None and (measured_at - latest_ts).total_seconds() < 10.0:
-        cache["last_sensors_updated"] = raw_last_updated
+
+    # Always read values stored on Firebase RTDB (even if dhtValid is False or reading is old),
+    # and fall back to latest_db only when a field is missing from RTDB.
+    temperature = _optional_float(sensors_data, ("temperature", "temp"), -40.0, 85.0)
+    humidity = _optional_float(sensors_data, ("airHumidity", "humidity", "hum"), 0.0, 100.0)
+    soil_moisture = _optional_float(sensors_data, ("soilMoisture", "soil_moisture"), 0.0, 100.0)
+    light_level = _optional_float(sensors_data, ("lightLux", "lightLevel", "light_level"), 0.0, 200000.0)
+
+    if latest_db is not None:
+        if temperature is None:
+            temperature = latest_db.temperature
+        if humidity is None:
+            humidity = latest_db.humidity
+        if soil_moisture is None:
+            soil_moisture = latest_db.soil_moisture
+        if light_level is None:
+            light_level = latest_db.light_level
+
+    has_any_metric = any(v is not None for v in (temperature, humidity, soil_moisture, light_level))
+    if not has_any_metric:
         if device_changed:
             db.commit()
-        return {"status": "throttled", "is_online": is_online_now}
+        return {"status": "skipped_unchanged", "is_online": is_online_now}
+
+    min_interval_sec = _sync_config()["sensor_min_interval_sec"]
+    metrics_changed = latest_db is None or _metrics_differ(
+        latest_db, temperature, humidity, soil_moisture, light_level
+    )
+    ts_is_newer = has_numeric_ts and (
+        latest_ts is None or (measured_at - latest_ts).total_seconds() >= min_interval_sec
+    )
+
+    if not metrics_changed and not ts_is_newer:
+        if has_numeric_ts:
+            cache["last_sensors_updated"] = raw_last_updated
+        if device_changed:
+            db.commit()
+        return {"status": "skipped_unchanged", "is_online": is_online_now}
+
+    if metrics_changed and latest_ts is not None and measured_at <= latest_ts:
+        log_ts = max(now, latest_ts + timedelta(milliseconds=1))
+    else:
+        log_ts = measured_at
 
     new_log = SensorLog(
         log_id=str(uuid.uuid4()),
         device_id=device_id,
-        timestamp=measured_at,
+        timestamp=log_ts,
         temperature=temperature,
         humidity=humidity,
         light_level=light_level,
@@ -271,7 +315,8 @@ def sync_firebase_sensors(
     alert_info = _check_abnormal_environment(db, device, greenhouse, area, new_log, thresholds)
 
     db.commit()
-    cache["last_sensors_updated"] = raw_last_updated
+    if has_numeric_ts:
+        cache["last_sensors_updated"] = raw_last_updated
     return {
         "status": "saved",
         "log_id": new_log.log_id,
@@ -548,6 +593,7 @@ def sync_once(client: httpx.Client | None = None) -> dict | None:
                 db,
                 greenhouse_id=sync_cfg["greenhouse_id"],
             )
+            _sync_state["last_sync_monotonic"] = time.monotonic()
             return {"sensors": s_res, "status": st_res, "history": h_res}
         except Exception:
             db.rollback()
@@ -557,6 +603,28 @@ def sync_once(client: httpx.Client | None = None) -> dict | None:
     finally:
         if own_client:
             http.close()
+
+
+def ensure_recent_firebase_sync(max_age_sec: float = 1.5) -> bool:
+    """Pull Firebase RTDB on demand if the last successful sync is older than max_age_sec."""
+    if os.getenv("ENABLE_FIREBASE_SYNC", "true").lower() != "true":
+        return False
+    if not firebase_settings()["database_url"]:
+        return False
+    if time.monotonic() - float(_sync_state.get("last_sync_monotonic") or 0.0) < max_age_sec:
+        return False
+    if not _sync_exec_lock.acquire(blocking=False):
+        return False
+    try:
+        if time.monotonic() - float(_sync_state.get("last_sync_monotonic") or 0.0) < max_age_sec:
+            return False
+        sync_once()
+        return True
+    except Exception as exc:
+        logger.warning("Lỗi đồng bộ Firebase RTDB theo yêu cầu: %s", exc)
+        return False
+    finally:
+        _sync_exec_lock.release()
 
 
 def _sync_loop() -> None:
@@ -574,10 +642,13 @@ def _sync_loop() -> None:
     )
     with httpx.Client(timeout=fb_cfg["timeout"]) as client:
         while not _stop_event.is_set():
-            try:
-                sync_once(client=client)
-            except Exception as exc:
-                logger.warning("Lỗi đồng bộ Firebase RTDB: %s", exc)
+            if _sync_exec_lock.acquire(blocking=False):
+                try:
+                    sync_once(client=client)
+                except Exception as exc:
+                    logger.warning("Lỗi đồng bộ Firebase RTDB: %s", exc)
+                finally:
+                    _sync_exec_lock.release()
             _stop_event.wait(cfg["interval_sec"])
 
 

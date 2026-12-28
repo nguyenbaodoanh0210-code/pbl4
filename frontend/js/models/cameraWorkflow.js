@@ -7,11 +7,22 @@ export function normalizeCameraResult(result) {
     humidity: log.humidity_at_capture,
     light_level: log.light_at_capture,
   };
+  const hasScores =
+    typeof log.confidence_score === 'number' &&
+    Number.isFinite(log.confidence_score) &&
+    typeof log.cnn_confidence === 'number' &&
+    Number.isFinite(log.cnn_confidence);
+  const confidenceDelta =
+    fusion.confidence_delta != null
+      ? fusion.confidence_delta
+      : hasScores
+        ? Number((log.confidence_score - log.cnn_confidence).toFixed(4))
+        : undefined;
   return { ...log,
     final_diagnosis: log.ai_diagnosis ?? log.final_diagnosis,
     final_confidence: log.confidence_score ?? log.final_confidence,
     captured_at: log.timestamp ?? log.captured_at,
-    confidence_delta: fusion.confidence_delta,
+    confidence_delta: confidenceDelta,
     sensor_context: Object.values(environment).some(v => v != null) ? environment : null,
   };
 }

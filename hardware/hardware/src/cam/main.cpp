@@ -8,10 +8,10 @@
 // ========================================================================================================
 // 1. CẤU HÌNH MẠNG & ĐỊNH DANH THIẾT BỊ (ESP32-S3 CHỈ DÙNG CHO CAMERA)
 // ========================================================================================================
-const char* WIFI_SSID        = "ESP32";
-const char* WIFI_PASSWORD    = "12345678";
+const char* WIFI_SSID        = "HAN";
+const char* WIFI_PASSWORD    = "19112006";
 
-const char* SERVER_IP        = "10.116.9.138";
+const char* SERVER_IP        = "192.168.137.1";
 const int   SERVER_PORT      = 8000;
 
 const char* GREENHOUSE_ID    = "garden-outdoor-01";
@@ -22,8 +22,6 @@ const char* DEVICE_TOKEN     = "UP/maSoJ2+8pkBbYUiXqs5h/7cSqw5WvK2yaSaFw8jh6EMvM
 const char* MQTT_BROKER      = "test.mosquitto.org";
 const int   MQTT_PORT        = 1883;
 const char* TOPIC_CAMERA_CMD = "smart_garden/garden-outdoor-01/camera/cmd";
-
-const unsigned long STREAM_INTERVAL_MS = 100;   // ~10 FPS cho Live Stream mượt mà
 
 // ========================================================================================================
 // 2. SƠ ĐỒ CHÂN CAMERA (ESP32-S3 N16R8)
@@ -53,11 +51,18 @@ const unsigned long STREAM_INTERVAL_MS = 100;   // ~10 FPS cho Live Stream mư�
 WiFiClient espClient;
 PubSubClient mqttClient(espClient);
 
-WiFiServer streamServer(81);
-WiFiClient activeStreamClient;      // Giữ kết nối MJPEG không chặn (non-blocking)
+const unsigned long MQTT_RETRY_INTERVAL_MS   = 3000;
+const unsigned long WIFI_RETRY_INTERVAL_MS   = 10000;
+const unsigned long HTTP_RESPONSE_TIMEOUT_MS = 30000;
+const size_t        UPLOAD_CHUNK_BYTES       = 2048;
 
-unsigned long lastFrameTime  = 0;
+unsigned long lastMqttRetryTime = 0;
+unsigned long lastWifiRetryTime = 0;
 bool cameraReady = false;
+
+volatile bool pendingCapture = false;
+char pendingCaptureId[64]    = "";
+char pendingTriggerType[24]  = "MANUAL";
 
 // ========================================================================================================
 // 4. KHỞI TẠO CAMERA
@@ -130,74 +135,15 @@ void setupWiFi() {
     Serial.println(F("[WiFi] Ket noi THANH CONG!"));
     Serial.print(F("[WiFi] IP ESP32-S3: "));
     Serial.println(WiFi.localIP());
-    Serial.print(F("[LIVE STREAM] Dan dia chi nay vao Web: http://"));
-    Serial.print(WiFi.localIP());
-    Serial.println(F(":81/stream"));
   } else {
     Serial.println(F("\n[WiFi] Khong ket noi duoc Wi-Fi, se thu lai sau..."));
   }
 }
 
 // ========================================================================================================
-// 6. LIVE STREAM MJPEG KHÔNG CHẶN (NON-BLOCKING) TRÊN CỔNG 81
+// 6. CHỤP ẢNH & GỬI HTTP POST LÊN FASTAPI (/api/camera/diagnose)
 // ========================================================================================================
-void handleLiveStream() {
-  if (!cameraReady) return;
-
-  WiFiClient incoming = streamServer.available();
-  if (incoming) {
-    if (activeStreamClient && activeStreamClient.connected()) {
-      activeStreamClient.stop();
-    }
-    activeStreamClient = incoming;
-    activeStreamClient.setTimeout(1);
-
-    unsigned long t0 = millis();
-    while (activeStreamClient.connected() && millis() - t0 < 200) {
-      if (activeStreamClient.available()) {
-        String line = activeStreamClient.readStringUntil('\n');
-        if (line == "\r" || line.length() == 0) break;
-      }
-    }
-
-    activeStreamClient.print(
-      "HTTP/1.1 200 OK\r\n"
-      "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-      "Access-Control-Allow-Origin: *\r\n"
-      "Cache-Control: no-cache, no-store, must-revalidate\r\n"
-      "Connection: close\r\n\r\n"
-    );
-    Serial.println(F("[STREAM] Trinh duyet da ket noi xem video truc tiep!"));
-  }
-
-  if (activeStreamClient && activeStreamClient.connected()) {
-    unsigned long now = millis();
-    if (now - lastFrameTime >= STREAM_INTERVAL_MS) {
-      lastFrameTime = now;
-      camera_fb_t* fb = esp_camera_fb_get();
-      if (fb) {
-        String partHeader =
-          "--frame\r\n"
-          "Content-Type: image/jpeg\r\n"
-          "Content-Length: " + String(fb->len) + "\r\n\r\n";
-        size_t w1 = activeStreamClient.print(partHeader);
-        size_t w2 = activeStreamClient.write(fb->buf, fb->len);
-        size_t w3 = activeStreamClient.print("\r\n");
-        esp_camera_fb_return(fb);
-        if (w1 == 0 || w2 == 0 || w3 == 0) {
-          activeStreamClient.stop();
-        }
-      }
-    }
-  } else if (activeStreamClient) {
-    activeStreamClient.stop();
-  }
-}
-
-// ========================================================================================================
-// 7. CHỤP ẢNH & GỬI HTTP POST LÊN FASTAPI (/api/camera/diagnose)
-// ========================================================================================================
-bool captureAndUploadImage() {
+bool captureAndUploadImage(const char* captureId, const char* triggerType) {
   if (!cameraReady) {
     Serial.println(F("[CAMERA] Bo qua lenh chup vi camera chua san sang."));
     return false;
@@ -205,12 +151,19 @@ bool captureAndUploadImage() {
 
   Serial.println(F("\n[CHUP ANH] >>> Bat dau chup anh theo lenh tu Web... <<<"));
 
+  // Bo 1 frame dem cu (fb_count = 2) de dam bao lay anh moi nhat
+  camera_fb_t* staleFb = esp_camera_fb_get();
+  if (staleFb) {
+    esp_camera_fb_return(staleFb);
+  }
+
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println(F("[LOI] Khong lay duoc frame anh tu camera!"));
     return false;
   }
-  Serial.printf("[CHUP ANH] Da chup xong! Kich thuoc: %u bytes\n", fb->len);
+  size_t imageLen = fb->len;
+  Serial.printf("[CHUP ANH] Da chup xong! Kich thuoc: %u bytes\n", (unsigned int)imageLen);
 
   WiFiClient uploadClient;
   Serial.printf("[HTTP] Ket noi toi Web Server %s:%d ...\n", SERVER_IP, SERVER_PORT);
@@ -226,12 +179,22 @@ bool captureAndUploadImage() {
   head += "Content-Disposition: form-data; name=\"file\"; filename=\"leaf_scan.jpg\"\r\n";
   head += "Content-Type: image/jpeg\r\n\r\n";
 
+  const char* safeTrigger = (triggerType != nullptr && triggerType[0] != '\0') ? triggerType : "MANUAL";
+
   String tail = "\r\n--" + boundary + "\r\n";
   tail += "Content-Disposition: form-data; name=\"device_id\"\r\n\r\n";
   tail += String(CAMERA_DEVICE_ID) + "\r\n";
+  if (captureId != nullptr && captureId[0] != '\0') {
+    tail += "--" + boundary + "\r\n";
+    tail += "Content-Disposition: form-data; name=\"capture_id\"\r\n\r\n";
+    tail += String(captureId) + "\r\n";
+  }
+  tail += "--" + boundary + "\r\n";
+  tail += "Content-Disposition: form-data; name=\"trigger_type\"\r\n\r\n";
+  tail += String(safeTrigger) + "\r\n";
   tail += "--" + boundary + "--\r\n";
 
-  size_t totalLen = head.length() + fb->len + tail.length();
+  size_t totalLen = head.length() + imageLen + tail.length();
 
   uploadClient.print(String("POST /api/camera/diagnose HTTP/1.1\r\n") +
                      "Host: " + SERVER_IP + ":" + SERVER_PORT + "\r\n" +
@@ -241,62 +204,149 @@ bool captureAndUploadImage() {
                      "Content-Length: " + totalLen + "\r\n" +
                      "Connection: close\r\n\r\n");
 
-  uploadClient.print(head);
-  uploadClient.write(fb->buf, fb->len);
-  uploadClient.print(tail);
+  size_t headWritten = uploadClient.print(head);
+  if (headWritten != head.length()) {
+    Serial.println(F("[LOI] Khong gui du phan header multipart!"));
+    esp_camera_fb_return(fb);
+    uploadClient.stop();
+    return false;
+  }
+
+  size_t sentBytes = 0;
+  while (sentBytes < imageLen) {
+    size_t remaining = imageLen - sentBytes;
+    size_t toSend = remaining < UPLOAD_CHUNK_BYTES ? remaining : UPLOAD_CHUNK_BYTES;
+    size_t written = uploadClient.write(fb->buf + sentBytes, toSend);
+    if (written == 0) {
+      Serial.printf("[LOI] Mat ket noi TCP khi gui anh (%u/%u bytes)!\n",
+                    (unsigned int)sentBytes, (unsigned int)imageLen);
+      break;
+    }
+    sentBytes += written;
+  }
 
   esp_camera_fb_return(fb);
 
+  if (sentBytes != imageLen) {
+    uploadClient.stop();
+    return false;
+  }
+
+  size_t tailWritten = uploadClient.print(tail);
+  if (tailWritten != tail.length()) {
+    Serial.println(F("[LOI] Khong gui du phan cuoi multipart!"));
+    uploadClient.stop();
+    return false;
+  }
+
   Serial.println(F("[HTTP] Dang cho phan hoi tu AI..."));
+  bool ok = false;
+  bool gotStatus = false;
+  String statusLine = "";
   unsigned long timeout = millis();
-  while (uploadClient.connected() && millis() - timeout < 10000) {
+  while ((uploadClient.connected() || uploadClient.available()) && millis() - timeout < HTTP_RESPONSE_TIMEOUT_MS) {
     if (uploadClient.available()) {
-      String line = uploadClient.readStringUntil('\n');
-      if (line.startsWith("HTTP/1.1 200") || line.startsWith("HTTP/1.1 201")) {
-        Serial.println(F("[HTTP] >>> GUI ANH & CHAN DOAN AI THANH CONG! <<<"));
-        break;
+      statusLine = uploadClient.readStringUntil('\n');
+      statusLine.trim();
+      gotStatus = true;
+      Serial.print(F("[HTTP] Status: "));
+      Serial.println(statusLine);
+      ok = statusLine.startsWith("HTTP/1.1 200") ||
+           statusLine.startsWith("HTTP/1.1 201") ||
+           statusLine.startsWith("HTTP/1.0 200") ||
+           statusLine.startsWith("HTTP/1.0 201");
+      break;
+    }
+    delay(10);
+  }
+
+  if (!gotStatus) {
+    Serial.println(F("[LOI] Qua thoi gian cho phan hoi HTTP (30s)!"));
+  } else if (ok) {
+    Serial.println(F("[HTTP] >>> GUI ANH & CHAN DOAN AI THANH CONG! <<<"));
+  } else {
+    // Bo qua response headers de in body loi ngan
+    unsigned long errTimeout = millis();
+    while ((uploadClient.connected() || uploadClient.available()) && millis() - errTimeout < 2000) {
+      if (uploadClient.available()) {
+        String line = uploadClient.readStringUntil('\n');
+        if (line == "\r" || line.length() == 0) break;
+      } else {
+        delay(5);
       }
     }
+    String errBody = "";
+    unsigned long bodyTimeout = millis();
+    while ((uploadClient.connected() || uploadClient.available()) && errBody.length() < 256 && millis() - bodyTimeout < 2000) {
+      if (uploadClient.available()) {
+        errBody += (char)uploadClient.read();
+      } else {
+        delay(5);
+      }
+    }
+    errBody.trim();
+    if (errBody.length() > 0) {
+      Serial.print(F("[HTTP] Loi tu server: "));
+      Serial.println(errBody);
+    }
   }
+
   uploadClient.stop();
-  return true;
+  return ok;
 }
 
 // ========================================================================================================
 // 8. XỬ LÝ LỆNH CAMERA NHẬN TỪ MQTT
 // ========================================================================================================
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
-  char message[320];
-  if (length >= sizeof(message)) length = sizeof(message) - 1;
+  char message[1024];
+  if (length >= sizeof(message)) {
+    Serial.printf("[MQTT] Payload qua dai (%u bytes), bo qua!\n", length);
+    return;
+  }
   memcpy(message, payload, length);
   message[length] = '\0';
 
-  StaticJsonDocument<320> doc;
-  if (deserializeJson(doc, message)) return;
+  StaticJsonDocument<1024> doc;
+  DeserializationError err = deserializeJson(doc, message);
+  if (err) {
+    Serial.printf("[MQTT] Loi deserializeJson: %s\n", err.c_str());
+    return;
+  }
 
   if (strcmp(topic, TOPIC_CAMERA_CMD) == 0) {
     const char* action = doc["command"] | doc["action"];
     const char* targetDevice = doc["device_id"];
     if (action && (strcmp(action, "CAPTURE") == 0 || strcmp(action, "TRIGGER") == 0)) {
       if (!targetDevice || strlen(targetDevice) == 0 || strcmp(targetDevice, CAMERA_DEVICE_ID) == 0) {
-        captureAndUploadImage();
+        const char* capId = doc["capture_id"] | "";
+        const char* trig  = doc["trigger_type"] | "MANUAL";
+        snprintf(pendingCaptureId, sizeof(pendingCaptureId), "%s", capId);
+        snprintf(pendingTriggerType, sizeof(pendingTriggerType), "%s", (trig[0] != '\0') ? trig : "MANUAL");
+        pendingCapture = true;
+        Serial.printf("[MQTT] Da xep hang chup anh (capture_id=%s, trigger_type=%s)\n",
+                      pendingCaptureId[0] != '\0' ? pendingCaptureId : "(none)",
+                      pendingTriggerType);
       }
     }
   }
 }
 
 void reconnectMQTT() {
-  while (!mqttClient.connected()) {
-    Serial.print(F("[MQTT] Dang ket noi toi Broker... "));
-    String clientId = "ESP32S3-Cam-" + String((uint32_t)ESP.getEfuseMac(), HEX);
-    if (mqttClient.connect(clientId.c_str())) {
-      Serial.println(F("THANH CONG!"));
-      mqttClient.subscribe(TOPIC_CAMERA_CMD);
-    } else {
-      Serial.printf("That bai (rc=%d) -> Thu lai sau 3s...\n", mqttClient.state());
-      delay(3000);
-      if (WiFi.status() != WL_CONNECTED) setupWiFi();
-    }
+  if (mqttClient.connected() || WiFi.status() != WL_CONNECTED) return;
+
+  unsigned long now = millis();
+  if (lastMqttRetryTime != 0 && (now - lastMqttRetryTime < MQTT_RETRY_INTERVAL_MS)) return;
+  lastMqttRetryTime = now;
+
+  Serial.print(F("[MQTT] Dang ket noi toi Broker... "));
+  String clientId = "ESP32S3-Cam-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (mqttClient.connect(clientId.c_str())) {
+    Serial.println(F("THANH CONG!"));
+    mqttClient.subscribe(TOPIC_CAMERA_CMD);
+  } else {
+    Serial.printf("That bai (rc=%d) -> Thu lai sau %lus...\n",
+                  mqttClient.state(), MQTT_RETRY_INTERVAL_MS / 1000UL);
   }
 }
 
@@ -314,13 +364,33 @@ void setup() {
   cameraReady = initCamera();
 
   setupWiFi();
-  mqttClient.setBufferSize(512);
+
+  mqttClient.setBufferSize(1024);
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setCallback(onMqttMessage);
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED) setupWiFi();
-  if (!mqttClient.connected()) reconnectMQTT();
-  mqttClient.loop();
+  unsigned long now = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    if (lastWifiRetryTime == 0 || (now - lastWifiRetryTime >= WIFI_RETRY_INTERVAL_MS)) {
+      lastWifiRetryTime = now;
+      setupWiFi();
+    }
+  }
+
+  if (!mqttClient.connected()) {
+    reconnectMQTT();
+  } else {
+    mqttClient.loop();
+  }
+
+  if (pendingCapture) {
+    char localCapId[64];
+    char localTrigType[24];
+    snprintf(localCapId, sizeof(localCapId), "%s", pendingCaptureId);
+    snprintf(localTrigType, sizeof(localTrigType), "%s", pendingTriggerType);
+    pendingCapture = false;
+    captureAndUploadImage(localCapId, localTrigType);
+  }
 }

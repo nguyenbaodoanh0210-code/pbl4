@@ -96,27 +96,18 @@ export function sensorStatusBanner(device, latest) {
     return (
       '<div class="banner warning">' +
       pill(device.is_online ? 'Trực tuyến' : 'Chờ dữ liệu', device.is_online ? '' : 'pending') +
-      ' <span>' + esc(zonePrefix + device.device_id) + ' chưa có bản ghi cảm biến từ MQTT.</span>' +
+      ' <span>' + esc(zonePrefix + device.device_id) + ' chưa có bản ghi cảm biến trên Firebase RTDB.</span>' +
       '</div>'
     );
   }
   const rel = formatRelativeTime(latest.timestamp);
   const exact = formatDate(latest.timestamp);
-  if (!device.is_online) {
-    return (
-      '<div class="banner danger sensor-status-banner">' +
-      pill('Ngoại tuyến', 'error') +
-      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · bản ghi cuối ' +
-      esc(rel) + ' (' + esc(exact) + ')</span>' +
-      '</div>'
-    );
-  }
-  if (isSensorStale(device, latest)) {
+  if (!device.is_online || isSensorStale(device, latest)) {
     return (
       '<div class="banner warning sensor-status-banner">' +
-      pill('Mất tín hiệu / Dữ liệu cũ', 'pending') +
-      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · quá 90s chưa có dữ liệu mới · bản ghi cuối ' +
-      esc(rel) + ' (' + esc(exact) + ')</span>' +
+      pill('Thông số lưu trên Firebase RTDB', 'pending') +
+      ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · đang hiển thị số đo gần nhất ' +
+      esc(rel) + ' (' + esc(exact) + ') · tự đồng bộ 2s</span>' +
       '</div>'
     );
   }
@@ -124,7 +115,7 @@ export function sensorStatusBanner(device, latest) {
     '<div class="banner sensor-status-banner">' +
     pill('Đang trực tuyến', '') +
     ' <span><strong>' + esc(zonePrefix + device.device_id) + '</strong> · cập nhật ' +
-    esc(rel) + ' (' + esc(exact) + ') · tự làm mới 2s</span>' +
+    esc(rel) + ' (' + esc(exact) + ') · tự đồng bộ 2s</span>' +
     '</div>'
   );
 }

@@ -152,7 +152,13 @@ export async function loadCameraLogs(gardenId, limit = 30) {
 }
 
 export async function uploadDiagnose(formData) {
-  return normalizeCameraResult(await apiRequest('/api/camera/diagnose', { method: 'POST', body: formData }));
+  return normalizeCameraResult(
+    await apiRequest('/api/camera/diagnose', {
+      method: 'POST',
+      body: formData,
+      signal: AbortSignal.timeout(45000),
+    })
+  );
 }
 
 export async function getCaptureResult(captureId) {

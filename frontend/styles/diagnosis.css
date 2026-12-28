@@ -428,7 +428,23 @@
   color: #617468;
   margin: 0 0 10px;
 }
+.diagnose-upload-form {
+  position: relative;
+}
+.sr-only-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  opacity: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .upload-dropzone {
+  display: block;
   border: 2px dashed #b6cbb9;
   border-radius: 4px;
   padding: 14px;
@@ -437,10 +453,59 @@
   font-size: 12.5px;
   color: #55665c;
   margin-bottom: 10px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
-.upload-dropzone:hover {
+.upload-dropzone p,
+.upload-dropzone .upload-preview {
+  pointer-events: none;
+  user-select: none;
+}
+.upload-dropzone:hover,
+.upload-dropzone:focus-visible {
   border-color: #2e663a;
   background: #f4f8f4;
+  outline: none;
+}
+.upload-dropzone.dropzone--over {
+  border-color: #16a34a;
+  background: #eaf7ed;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+}
+.form-error {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: #b91c1c;
+}
+.upload-preview:not([hidden]) {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.upload-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  border: 1px solid #d8eadb;
+}
+.preview-name {
+  max-width: 100%;
+  font-size: 12px;
+  color: #36503f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── DIAGNOSIS RESULT CARD (Right Column) ─────────────────── */

@@ -33,6 +33,7 @@ export function renderHistoryView() {
     );
   }
 
+  const allSensorLogs = state.logs[sensor.device_id] || [];
   const rows = getPeriodLogs(sensor);
   const latest = latestReading(sensor.device_id);
   const metricDef = OUTDOOR_METRICS.find((x) => x[0] === state.metric) || OUTDOOR_METRICS[0];
@@ -46,17 +47,21 @@ export function renderHistoryView() {
   const area = areaForDevice(sensor);
   const { pump, logs: pumpLogs, deviceStatus } = currentPumpData(garden?.greenhouse_id);
   const completedSessions = pumpLogs.filter((l) => l.action === 'WATERING_DONE').length;
-  const latestVal = rows.length ? rows.at(-1)[metricKey] : null;
+  const tailVal = rows.length ? rows.at(-1)[metricKey] : null;
+  const latestVal =
+    tailVal != null && Number.isFinite(Number(tailVal)) ? tailVal : latest?.[metricKey];
   const latestValid = latestVal != null && Number.isFinite(Number(latestVal));
-  const noSensorHardware = metricKey === 'light_level' && values.length === 0;
+  const noSensorHardware =
+    metricKey === 'light_level' &&
+    !allSensorLogs.some(
+      (item) => item.light_level != null && Number.isFinite(Number(item.light_level))
+    );
   const lockedError = Boolean(deviceStatus?.lockedError ?? deviceStatus?.locked_error);
   const stale = isSensorStale(sensor, latest);
-  const devPillLabel = !sensor.is_online
-    ? 'Ngoại tuyến'
-    : stale
-      ? 'Mất tín hiệu / Dữ liệu cũ'
-      : 'Đang trực tuyến';
-  const devPillVariant = !sensor.is_online ? 'offline' : stale ? 'pending' : '';
+  const devPillLabel = !sensor.is_online || stale
+    ? 'Thông số lưu trên Firebase RTDB'
+    : 'Đang trực tuyến';
+  const devPillVariant = !sensor.is_online || stale ? 'pending' : '';
 
   return (
     '<div class="history-layout">' +

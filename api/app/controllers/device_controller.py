@@ -10,6 +10,7 @@ from ..core.auth import get_current_user
 from ..core.database import get_db
 from ..models import Device, SensorLog, User
 from ..schemas import DeviceInput, DeviceStatusInput
+from ..services.firebase_service import ensure_recent_firebase_sync
 from ..services.public_fields import sensor_fields
 from ..services import (
     accessible_devices,
@@ -32,6 +33,8 @@ def get_devices(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if ensure_recent_firebase_sync(1.5):
+        db.expire_all()
     return (
         accessible_devices(db, current_user, include_retired=include_retired)
         .order_by(Device.device_id)
@@ -148,6 +151,8 @@ def get_sensor_by_device(
         raise HTTPException(
             status_code=422, detail="start phải nhỏ hơn hoặc bằng end"
         )
+    if ensure_recent_firebase_sync(1.5):
+        db.expire_all()
     require_device_access(device_id, db, current_user, include_retired=True)
     query = db.query(SensorLog).filter(SensorLog.device_id == device_id)
     if start:
@@ -173,6 +178,8 @@ def get_latest_sensor(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if ensure_recent_firebase_sync(1.5):
+        db.expire_all()
     require_device_access(device_id, db, current_user, include_retired=True)
     log = (
         db.query(SensorLog)

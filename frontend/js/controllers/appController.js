@@ -58,6 +58,7 @@ const cameraHistoryPoller = createCameraHistoryPoller({
   getContext: () => ({ page: state.user ? state.page : '', token: state.token,
     gardenId: state.greenhouseId, busy: state.isScanning || state.cameraTriggerBusy ||
       state.diagnosisLoading || state.cameraLogsLoading ||
+      state.manualUploadOpen || Boolean(state.selectedDiagnoseFile) ||
       Boolean(document.querySelector('#diagnose-file')?.files?.length) }),
   loadLogs: gardenId => loadCameraLogs(gardenId, 30),
   onLogs: logs => {
@@ -221,6 +222,11 @@ export function render() {
           ? 'KHU VƯỜN NGOÀI TRỜI'
           : PAGES[state.page][1].toLocaleUpperCase('vi-VN');
 
+  if (state.page === 'camera') {
+    const openFallback = appEl?.querySelector('details.manual-upload-fallback');
+    if (openFallback) state.manualUploadOpen = openFallback.open;
+  }
+
   appEl.innerHTML =
     '<div class="page-header">' +
     '<div class="page-heading">' +
@@ -231,14 +237,12 @@ export function render() {
     '<div class="page-status"><span aria-hidden="true">◷</span> Dữ liệu quan trắc · UTC+7</div>' +
     '</div>' +
     body;
-  if (state.page === 'camera') setupDropzone();
 }
 
 export function navigateRoute(update, { replace = false, scroll = true } = {}) {
   update();
   writeRoute(replace);
   render();
-  if (state.page === 'camera') setTimeout(setupDropzone, 50);
   if (scroll) window.scrollTo(0, 0);
 }
 
@@ -459,23 +463,29 @@ async function handleDiagnoseSubmit(event) {
   if (!form) return;
   event.preventDefault();
 
+  const gardenId = state.greenhouseId || currentGarden()?.greenhouse_id || '';
+  if (!state.greenhouseId && gardenId) state.greenhouseId = gardenId;
+  const userToken = state.token;
+  if (!gardenId || state.diagnosisLoading) return;
+
   const fileInput = form.querySelector('#diagnose-file');
-  if (!fileInput?.files?.length) {
-    state.diagnosisError = 'Vui lòng chọn một ảnh lá cây.';
+  const selectedFile = fileInput?.files?.[0] || state.selectedDiagnoseFile;
+  if (!selectedFile) {
+    state.manualUploadOpen = true;
+    state.diagnosisError = 'Vui lòng chọn hoặc kéo thả một ảnh lá cây (.jpg, .png).';
+    state.cameraUploadProgress = '';
     render();
     return;
   }
 
-  const formData = new FormData();
-  formData.append('file', fileInput.files[0]);
-  const gardenId = state.greenhouseId;
-  const userToken = state.token;
-  if (!gardenId || state.cameraTriggerBusy || state.diagnosisLoading) return;
-  formData.append('greenhouse_id', gardenId);
   const areaId = document.querySelector('#diag-area')?.value;
+  const formData = new FormData();
+  formData.append('file', selectedFile, selectedFile.name || 'leaf_upload.jpg');
+  formData.append('greenhouse_id', gardenId);
   if (areaId) formData.append('area_id', areaId);
   formData.append('trigger_type', 'MANUAL');
 
+  state.manualUploadOpen = true;
   state.diagnosisLoading = true;
   state.diagnosisError = '';
   state.cameraUploadProgress = 'Đang tải ảnh lên và phân tích bệnh lá…';
@@ -484,18 +494,30 @@ async function handleDiagnoseSubmit(event) {
   try {
     const result = await uploadDiagnose(formData);
     if (state.greenhouseId !== gardenId || state.token !== userToken) return;
+    if (result && !result.greenhouse_id) result.greenhouse_id = gardenId;
+    clearSelectedDiagnoseFile();
     state.diagnosisResult = result;
     state.esp32StreamMode = 'snapshot';
-    state.cameraUploadProgress = 'Phân tích hoàn tất!';
-    // Refresh logs list
-    state.cameraLogs = await loadCameraLogs(state.greenhouseId, 30).catch(() => state.cameraLogs);
+    state.cameraLogs = [result, ...state.cameraLogs.filter((l) => l.log_id !== result.log_id)];
+    state.cameraUploadProgress = '✓ Phân tích hoàn tất! Kết quả chẩn đoán đã hiển thị.';
+    const freshLogs = await loadCameraLogs(gardenId, 30).catch(() => null);
+    if (Array.isArray(freshLogs) && state.greenhouseId === gardenId && state.token === userToken) {
+      state.cameraLogs = freshLogs;
+      state.diagnosisResult = freshLogs.find((l) => l.log_id === result.log_id) || result;
+    }
   } catch (err) {
     if (handleAuthExpiry(err)) { writeRoute(true); return; }
     state.diagnosisError = err.message || 'Không thể phân tích ảnh. Vui lòng thử lại.';
     state.cameraUploadProgress = '';
   } finally {
+    const input = form.querySelector('#diagnose-file');
+    if (input) input.value = '';
     state.diagnosisLoading = false;
+    state.cameraTriggerBusy = false;
+    state.isScanning = false;
     render();
+    const freshInput = appEl?.querySelector('#diagnose-file');
+    if (freshInput) freshInput.value = '';
   }
 }
 
@@ -505,7 +527,8 @@ async function handleTriggerCapture() {
   if (state.cameraTriggerBusy || state.isScanning || state.diagnosisLoading) return;
   if (!deviceId) { state.cameraTriggerMsg = 'Chưa có camera hoạt động trong khu vực đã chọn.'; render(); return; }
   const areaId = document.querySelector('#diag-area')?.value || '';
-  const gardenId = state.greenhouseId;
+  const gardenId = state.greenhouseId || currentGarden()?.greenhouse_id || '';
+  if (!state.greenhouseId && gardenId) state.greenhouseId = gardenId;
   const userToken = state.token;
   const isCurrent = () => state.greenhouseId === gardenId && state.token === userToken && state.page === 'camera';
 
@@ -522,6 +545,7 @@ async function handleTriggerCapture() {
     });
     if (result && isCurrent()) {
       state.diagnosisResult = result;
+      state.esp32StreamMode = 'snapshot';
       state.cameraLogs = [result, ...state.cameraLogs.filter(log => log.log_id !== result.log_id)];
       state.cameraTriggerMsg = '✓ Quét và chẩn đoán bệnh lá hoàn tất từ ESP32-CAM (' + deviceId + ')!';
     }
@@ -529,6 +553,7 @@ async function handleTriggerCapture() {
     if (handleAuthExpiry(err)) { writeRoute(true); return; }
     if (isCurrent()) state.cameraTriggerMsg = 'Lưu ý: ' + (err.message || 'Không gửi được lệnh MQTT tới vi điều khiển.');
   } finally {
+    state.diagnosisLoading = false;
     state.cameraTriggerBusy = false;
     state.isScanning = false;
     render();
@@ -547,40 +572,42 @@ async function handlePatchStatus(logId, status) {
   }
 }
 
-function setupDropzone() {
-  const dropzone = document.querySelector('#upload-dropzone');
-  const fileInput = document.querySelector('#diagnose-file');
-  const preview = document.querySelector('#upload-preview');
-  if (!dropzone || !fileInput || dropzone.dataset.initialized) return;
-  dropzone.dataset.initialized = 'true';
+function clearSelectedDiagnoseFile() {
+  if (state.selectedDiagnosePreviewUrl) {
+    try { URL.revokeObjectURL(state.selectedDiagnosePreviewUrl); } catch {}
+  }
+  state.selectedDiagnosePreviewUrl = '';
+  state.selectedDiagnoseFile = null;
+}
 
-  dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+function applySelectedDiagnoseFile(file) {
+  if (!file) return;
+  const mime = (file.type || '').toLowerCase();
+  const validExt = /\.(jpe?g|png)$/i.test(file.name || '');
+  if ((mime && mime !== 'image/jpeg' && mime !== 'image/png') || (!mime && !validExt)) {
+    state.manualUploadOpen = true;
+    state.diagnosisError = 'Chỉ hỗ trợ tệp ảnh JPEG (.jpg, .jpeg) hoặc PNG (.png).';
+    state.cameraUploadProgress = '';
+    render();
+    return;
+  }
 
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files[0];
-    if (!file || !preview) return;
-    const url = URL.createObjectURL(file);
-    preview.innerHTML = '<img src="' + url + '" alt="Ảnh đã chọn" /><span class="preview-name">' + esc(file.name) + '</span>';
-    preview.querySelector('img').onload = () => URL.revokeObjectURL(url);
+  clearSelectedDiagnoseFile();
+  state.selectedDiagnoseFile = file;
+  state.selectedDiagnosePreviewUrl = URL.createObjectURL(file);
+  state.manualUploadOpen = true;
+  state.diagnosisError = '';
+  state.cameraUploadProgress = '';
+
+  const preview = appEl?.querySelector('#upload-preview');
+  if (preview) {
+    preview.innerHTML =
+      '<img src="' + esc(state.selectedDiagnosePreviewUrl) + '" alt="Ảnh đã chọn" draggable="false" />' +
+      '<span class="preview-name">' + esc(file.name) + '</span>';
     preview.hidden = false;
-  });
-
-  ['dragover', 'dragenter'].forEach((ev) => {
-    dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('dropzone--over'); });
-  });
-  ['dragleave', 'drop'].forEach((ev) => {
-    dropzone.addEventListener(ev, () => dropzone.classList.remove('dropzone--over'));
-  });
-  dropzone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const file = e.dataTransfer?.files?.[0];
-    if (!file) return;
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    fileInput.files = dt.files;
-    fileInput.dispatchEvent(new Event('change'));
-  });
+  }
+  appEl?.querySelector('#diagnose-form .form-error')?.remove();
+  appEl?.querySelector('#diagnose-form .trigger-msg-box')?.remove();
 }
 
 function togglePasswordVisibility(eyeButton) {
@@ -889,7 +916,6 @@ function bindEvents() {
     render();
     if (state.page === 'camera') {
       loadCameraHistory();
-      setTimeout(setupDropzone, 50);
     }
   });
 
@@ -946,6 +972,12 @@ function bindEvents() {
   appEl.addEventListener('submit', handleAreaSubmit);
   appEl.addEventListener('submit', handleIrrigationConfig);
   appEl.addEventListener('change', event => {
+    if (event.target.id === 'diagnose-file') {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) applySelectedDiagnoseFile(file);
+      return;
+    }
     if (event.target.id === 'trigger-cam-device') { state.cameraDeviceId = event.target.value; render(); }
     if (event.target.id === 'diag-area') {
       state.cameraAreaId = event.target.value;
@@ -960,29 +992,73 @@ function bindEvents() {
     }
   });
 
+  // Keep <details class="manual-upload-fallback"> open state synced (toggle does not bubble).
+  appEl.addEventListener('toggle', (event) => {
+    const details = event.target;
+    if (details?.classList?.contains('manual-upload-fallback')) {
+      state.manualUploadOpen = details.open;
+    }
+  }, true);
+
+  // Delegated drag-and-drop and keyboard handlers for #upload-dropzone
+  appEl.addEventListener('dragenter', (event) => {
+    const dropzone = event.target.closest('#upload-dropzone');
+    if (!dropzone) return;
+    event.preventDefault();
+    dropzone.classList.add('dropzone--over');
+  });
+
+  appEl.addEventListener('dragover', (event) => {
+    const dropzone = event.target.closest('#upload-dropzone');
+    if (!dropzone) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    dropzone.classList.add('dropzone--over');
+  });
+
+  appEl.addEventListener('dragleave', (event) => {
+    const dropzone = event.target.closest('#upload-dropzone');
+    if (!dropzone) return;
+    if (!dropzone.contains(event.relatedTarget)) {
+      dropzone.classList.remove('dropzone--over');
+    }
+  });
+
+  appEl.addEventListener('drop', (event) => {
+    const dropzone = event.target.closest('#upload-dropzone');
+    if (!dropzone) return;
+    event.preventDefault();
+    dropzone.classList.remove('dropzone--over');
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    const fileInput = appEl.querySelector('#diagnose-file');
+    if (fileInput) fileInput.value = '';
+    applySelectedDiagnoseFile(file);
+  });
+
+  appEl.addEventListener('keydown', (event) => {
+    const dropzone = event.target.closest('#upload-dropzone');
+    if (dropzone && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      const fileInput = appEl.querySelector('#diagnose-file');
+      if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+      }
+    }
+  });
+
   // Camera / Diagnosis form
   appEl.addEventListener('submit', handleDiagnoseSubmit);
 
   appEl.addEventListener('click', (event) => {
+    if (event.target.id === 'diagnose-file') {
+      event.target.value = '';
+      return;
+    }
     // Trigger ESP32-CAM
     if (event.target.closest('#trigger-cam-btn')) {
       handleTriggerCapture();
-      return;
-    }
-    // Stream config buttons
-    if (event.target.closest('#btn-apply-stream')) {
-      const url = document.querySelector('#esp32-stream-input')?.value.trim();
-      if (url) {
-        state.esp32StreamUrl = url;
-        state.esp32StreamMode = 'stream';
-        localStorage.setItem('ln-esp32-stream', url);
-        render();
-      }
-      return;
-    }
-    if (event.target.closest('#btn-snapshot-mode')) {
-      state.esp32StreamMode = 'snapshot';
-      render();
       return;
     }
     // Patch camera log status
@@ -1185,8 +1261,8 @@ function bindEvents() {
       });
       if (page === 'camera') {
         loadCameraHistory();
-        // Setup dropzone on next tick after render
-        setTimeout(setupDropzone, 50);
+      } else if (page === 'home' || page === 'history') {
+        refreshLiveSensors();
       }
       return;
     }
@@ -1244,6 +1320,8 @@ function bindEvents() {
         state.diagnosisResult = null;
         state.cameraTriggerMsg = '';
         state.diagnosisError = '';
+        state.cameraUploadProgress = '';
+        clearSelectedDiagnoseFile();
         state.detailId = '';
         state.editingGreenhouse = false;
         state.creatingDevice = false;
@@ -1264,6 +1342,10 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') setProfileOpen(false);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshLiveSensors();
   });
 }
 
@@ -1286,7 +1368,6 @@ export async function startApp() {
     render();
     if (state.page === 'camera') {
       loadCameraHistory();
-      setTimeout(setupDropzone, 50);
     }
     return;
   }
@@ -1299,7 +1380,6 @@ export async function startApp() {
     render();
     if (state.page === 'camera') {
       loadCameraHistory();
-      setTimeout(setupDropzone, 50);
     }
   } catch (error) {
     if (error.status === 401 || error.status === 403) {

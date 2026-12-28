@@ -189,7 +189,9 @@ function renderPumpControlCard(garden) {
 }
 
 function renderInlineAnalyticsCard(device) {
+  const allSensorLogs = device ? (state.logs[device.device_id] || []) : [];
   const rows = getPeriodLogs(device);
+  const latest = device ? latestReading(device.device_id) : null;
   const metricDef = OUTDOOR_METRICS.find((m) => m[0] === state.metric) || OUTDOOR_METRICS[0];
   const [metricKey, metricLabel, metricUnit] = metricDef;
   const decimals = metricKey === 'light_level' ? 0 : 1;
@@ -199,9 +201,15 @@ function renderInlineAnalyticsCard(device) {
     .map(Number);
   const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 
-  const latestVal = rows.length ? rows.at(-1)[metricKey] : null;
+  const tailVal = rows.length ? rows.at(-1)[metricKey] : null;
+  const latestVal =
+    tailVal != null && Number.isFinite(Number(tailVal)) ? tailVal : latest?.[metricKey];
   const latestValid = latestVal != null && Number.isFinite(Number(latestVal));
-  const noSensorHardware = metricKey === 'light_level' && values.length === 0;
+  const noSensorHardware =
+    metricKey === 'light_level' &&
+    !allSensorLogs.some(
+      (item) => item.light_level != null && Number.isFinite(Number(item.light_level))
+    );
 
   return (
     '<section class="card analytics-card">' +
