@@ -74,7 +74,7 @@ def register_device(
         )
 
     default_hw = {
-        "SENSOR_NODE": "NodeMCU v2.0.0 (DHT22 + Quang trở LDR)",
+        "SENSOR_NODE": "ESP32-S3 (DHT22 + Cảm biến đất)",
         "CAMERA_NODE": "ESP32-CAM",
         "CAMERA": "ESP32-CAM",
         "ACTUATOR": "Bộ điều khiển Bơm nước",

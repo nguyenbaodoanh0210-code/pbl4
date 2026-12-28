@@ -154,7 +154,7 @@ export function renderAreaForm(greenhouseId, areaId = null) {
     cropOptions +
     '</select>' +
     '</div>' +
-    '<small>Hệ thống tự động áp dụng khoảng nhiệt độ, độ ẩm và ánh sáng chuẩn của giống cây đã chọn.</small>' +
+    '<small>Hệ thống tự động áp dụng khoảng nhiệt độ và độ ẩm chuẩn của giống cây đã chọn.</small>' +
     '</label>' +
 
     // Ngưỡng tùy chỉnh (Overrides)
@@ -180,18 +180,9 @@ export function renderAreaForm(greenhouseId, areaId = null) {
     '</label>' +
     '</div>' +
 
-    '<div class="form-grid-2col">' +
-    '<label for="area-min-light">Ánh sáng tối thiểu (Lux)' +
-    '<input id="area-min-light" name="custom_min_light" type="number" step="100" min="0" placeholder="Mặc định cây trồng" value="' + (isEdit && area.custom_min_light != null ? esc(area.custom_min_light) : '') + '">' +
-    '</label>' +
-    '<label for="area-max-light">Ánh sáng tối đa (Lux)' +
-    '<input id="area-max-light" name="custom_max_light" type="number" step="100" min="0" placeholder="Mặc định cây trồng" value="' + (isEdit && area.custom_max_light != null ? esc(area.custom_max_light) : '') + '">' +
-    '</label>' +
-    '</div>' +
-
     '<label for="area-fungal-hum">Ngưỡng độ ẩm kích hoạt cảnh báo nấm bệnh (%)' +
     '<input id="area-fungal-hum" name="custom_fungal_humidity_threshold" type="number" step="1" min="50" max="100" placeholder="Ví dụ: 85 (mặc định 85%)" value="' + (isEdit && area.custom_fungal_humidity_threshold != null ? esc(area.custom_fungal_humidity_threshold) : '') + '">' +
-    '<small>Độ ẩm vượt ngưỡng này kết hợp ánh sáng yếu sẽ kích hoạt cảnh báo nguy cơ nấm bệnh lá.</small>' +
+    '<small>Độ ẩm vượt ngưỡng này sẽ kích hoạt cảnh báo nguy cơ nấm bệnh lá.</small>' +
     '</label>' +
 
     '</div>' + // end threshold-override-box
@@ -225,8 +216,6 @@ function renderAreaCard(area, greenhouseId) {
     area.custom_max_temp != null ||
     area.custom_min_humidity != null ||
     area.custom_max_humidity != null ||
-    area.custom_min_light != null ||
-    area.custom_max_light != null ||
     area.custom_fungal_humidity_threshold != null
   );
 
@@ -255,10 +244,6 @@ function renderAreaCard(area, greenhouseId) {
     '<div class="threshold-cell">' +
     '<span class="th-label">💧 Độ ẩm khí</span>' +
     '<strong class="th-val">' + (eff.min_humidity != null ? `${fmt(eff.min_humidity, 0)} – ${fmt(eff.max_humidity, 0)}%` : '—') + '</strong>' +
-    '</div>' +
-    '<div class="threshold-cell">' +
-    '<span class="th-label">☀️ Cường độ sáng</span>' +
-    '<strong class="th-val">' + (eff.min_light != null ? `${fmt(eff.min_light, 0)} – ${fmt(eff.max_light, 0)} Lux` : '—') + '</strong>' +
     '</div>' +
     '<div class="threshold-cell">' +
     '<span class="th-label">🍄 Ngưỡng nấm</span>' +

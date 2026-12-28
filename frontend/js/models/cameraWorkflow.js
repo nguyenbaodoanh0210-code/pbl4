@@ -5,7 +5,6 @@ export function normalizeCameraResult(result) {
   const environment = {
     temperature: log.temperature_at_capture,
     humidity: log.humidity_at_capture,
-    light_level: log.light_at_capture,
   };
   const hasScores =
     typeof log.confidence_score === 'number' &&

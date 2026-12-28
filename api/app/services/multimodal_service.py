@@ -1,4 +1,4 @@
-"""Multimodal Logic combining ESP32-CAM Lettuce 8-class CNN predictions with DHT22 + Soil + Light data."""
+"""Multimodal Logic combining ESP32-CAM Lettuce 8-class CNN predictions with DHT22 + Soil data."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ DISEASE_CATALOG: dict[str, dict[str, Any]] = {
         "label_vi": "Vàng lá / Cháy mép",
         "profile": "yellowish",
         "action": (
-            "Kiểm tra độ thoát nước và cường độ ánh sáng luống Xà lách, "
+            "Kiểm tra độ thoát nước và độ ẩm luống Xà lách, "
             "loại bỏ lá già úa để tránh phát sinh nấm thứ cấp."
         ),
     },
@@ -135,7 +135,7 @@ def _lookup_disease(class_name: str) -> dict[str, Any]:
     return {
         "label_vi": class_name or "Bất thường chưa phân loại",
         "profile": "fungal",
-        "action": "Kiểm tra trực tiếp lá Cây xà lách và theo dõi thêm thông số nhiệt độ, độ ẩm, ánh sáng.",
+        "action": "Kiểm tra trực tiếp lá Cây xà lách và theo dõi thêm thông số nhiệt độ, độ ẩm.",
     }
 
 
@@ -144,10 +144,9 @@ def summarize_env_window(
     env_history: list[dict] | None,
     crop_config: dict | None,
 ) -> dict[str, Any]:
-    """Summarize DHT22 & light metrics over the recent observation window."""
+    """Summarize DHT22 metrics over the recent observation window."""
     cfg = crop_config or {}
     fungal_hum = float(cfg.get("fungal_humidity_threshold", 85.0))
-    fungal_light = float(cfg.get("fungal_light_threshold", 6000.0))
     max_temp = float(cfg.get("max_temp", 26.0))
     min_hum = float(cfg.get("min_humidity", 55.0))
     window_minutes = int(cfg.get("fungal_duration_minutes", 60))
@@ -158,7 +157,6 @@ def summarize_env_window(
 
     temps = [float(r["temperature"]) for r in records if r.get("temperature") is not None]
     hums = [float(r["humidity"]) for r in records if r.get("humidity") is not None]
-    lights = [float(r["light_level"]) for r in records if r.get("light_level") is not None]
 
     cur_temp = (
         float(env_snapshot["temperature"])
@@ -170,15 +168,9 @@ def summarize_env_window(
         if env_snapshot and env_snapshot.get("humidity") is not None
         else (hums[-1] if hums else None)
     )
-    cur_light = (
-        float(env_snapshot["light_level"])
-        if env_snapshot and env_snapshot.get("light_level") is not None
-        else (lights[-1] if lights else None)
-    )
 
     avg_temp = round(sum(temps) / len(temps), 2) if temps else None
     avg_hum = round(sum(hums) / len(hums), 2) if hums else None
-    avg_light = round(sum(lights) / len(lights), 1) if lights else None
 
     high_hum_count = sum(1 for h in hums if h >= fungal_hum)
     high_hum_ratio = round(high_hum_count / len(hums), 3) if hums else 0.0
@@ -186,29 +178,21 @@ def summarize_env_window(
         (cur_hum is not None and cur_hum >= fungal_hum)
         and (high_hum_count >= 2 or (len(hums) == 1 and high_hum_count == 1) or high_hum_ratio >= 0.5)
     )
-    low_light_detected = bool(
-        (cur_light is not None and cur_light <= fungal_light)
-        or (avg_light is not None and avg_light <= fungal_light)
-    )
     heat_stress = bool(cur_temp is not None and cur_temp >= max_temp)
     dry_stress = bool(cur_hum is not None and cur_hum <= min_hum)
 
     return {
-        "has_sensor_data": any(v is not None for v in (cur_temp, cur_hum, cur_light)),
+        "has_sensor_data": any(v is not None for v in (cur_temp, cur_hum)),
         "window_minutes": window_minutes,
         "sample_count": len(records),
         "temperature": cur_temp,
         "humidity": cur_hum,
-        "light_level": cur_light,
         "avg_temp": avg_temp,
         "avg_humidity": avg_hum,
-        "avg_light": avg_light,
         "fungal_humidity_threshold": fungal_hum,
-        "fungal_light_threshold": fungal_light,
         "high_humidity_samples": high_hum_count,
         "high_humidity_ratio": high_hum_ratio,
         "sustained_high_humidity": sustained_high_humidity,
-        "low_light_detected": low_light_detected,
         "heat_stress": heat_stress,
         "dry_stress": dry_stress,
     }
@@ -221,7 +205,7 @@ def fuse_multimodal_diagnosis(
     crop_config: dict | None = None,
     model_version: str = MODEL_VERSION,
 ) -> dict[str, Any]:
-    """Combine Lettuce 8-class CNN scores with DHT22 + Light environmental context."""
+    """Combine Lettuce 8-class CNN scores with DHT22 environmental context."""
     raw_class = str(cnn_result.get("class_name") or "unknown")
     raw_scores = dict(cnn_result.get("scores") or {})
     cnn_conf = float(raw_scores.get(raw_class, max(raw_scores.values(), default=0.0)))
@@ -237,7 +221,6 @@ def fuse_multimodal_diagnosis(
     summary = summarize_env_window(env_snapshot, env_history, crop_config)
     cur_temp = summary["temperature"]
     cur_hum = summary["humidity"]
-    cur_light = summary["light_level"]
     fungal_hum = summary["fungal_humidity_threshold"]
 
     delta = 0.0
@@ -254,30 +237,21 @@ def fuse_multimodal_diagnosis(
     elif profile == "bacterial":
         reason = f"Hình ảnh gợi ý {info['label_vi']} ({cnn_conf * 100:.1f}%). Cần kiểm tra trực tiếp; cảm biến môi trường không xác nhận tác nhân vi khuẩn."
     elif profile == "fungal":
-        if summary["sustained_high_humidity"] and summary["low_light_detected"]:
-            delta = 0.12
+        if summary["sustained_high_humidity"]:
+            delta = 0.10
             reason = (
                 f"Hình ảnh ghi nhận dấu hiệu {info['label_vi']} ({cnn_conf * 100:.1f}%). "
-                f"Thời tiết ngoài vườn đang có độ ẩm cao {cur_hum:.1f}% (≥{fungal_hum:.0f}% kéo dài) "
-                f"kết hợp ánh sáng yếu ({cur_light:.0f} Lux) tại luống {crop_name} "
-                f"→ điều kiện thuận lợi cho nấm bệnh phát triển (+{delta * 100:.0f}% độ tin cậy)."
-            )
-        elif summary["sustained_high_humidity"]:
-            delta = 0.07
-            reason = (
-                f"Hình ảnh ghi nhận dấu hiệu {info['label_vi']} ({cnn_conf * 100:.1f}%). "
-                f"Độ ẩm không khí ngoài trời đạt {cur_hum:.1f}% (≥{fungal_hum:.0f}%) thuận lợi cho nấm phát triển "
-                f"→ tăng độ tin cậy chẩn đoán (+{delta * 100:.0f}%)."
+                f"Độ ẩm không khí ngoài trời đạt {cur_hum:.1f}% (≥{fungal_hum:.0f}% kéo dài) "
+                f"tại luống {crop_name} → điều kiện thuận lợi cho nấm bệnh phát triển (+{delta * 100:.0f}% độ tin cậy)."
             )
         elif (
             cur_hum is not None
             and cur_hum < float((crop_config or {}).get("max_humidity", 80.0)) - 10.0
-            and not summary["low_light_detected"]
         ):
             delta = -0.08
             reason = (
                 f"Hình ảnh nghi ngờ {info['label_vi']} ({cnn_conf * 100:.1f}%), nhưng điều kiện thời tiết "
-                f"tại luống {crop_name} đang khô thoáng (độ ẩm {cur_hum:.1f}%, ánh sáng {cur_light or 0:.0f} Lux) "
+                f"tại luống {crop_name} đang khô thoáng (độ ẩm {cur_hum:.1f}%) "
                 "→ giảm bớt nguy cơ nấm, nên kiểm tra trực tiếp mặt lá."
             )
         else:
@@ -286,18 +260,18 @@ def fuse_multimodal_diagnosis(
                 f"Thời tiết lúc chụp ở mức bình thường (nhiệt độ {cur_temp}°C, độ ẩm {cur_hum}%)."
             )
     elif profile == "yellowish":
-        if summary["sustained_high_humidity"] or summary["low_light_detected"]:
+        if summary["sustained_high_humidity"]:
             delta = 0.08
             reason = (
                 f"Hình ảnh nhận diện {info['label_vi']} ({cnn_conf * 100:.1f}%). "
-                f"Thời tiết ngoài trời tại luống {crop_name} ghi nhận độ ẩm cao hoặc thiếu sáng "
-                f"(ẩm {cur_hum}%, ánh sáng {cur_light} Lux) → củng cố chẩn đoán (+{delta * 100:.0f}%)."
+                f"Thời tiết ngoài trời tại luống {crop_name} ghi nhận độ ẩm cao "
+                f"(ẩm {cur_hum}%) → củng cố chẩn đoán (+{delta * 100:.0f}%)."
             )
         else:
             delta = -0.04
             reason = (
                 f"Hình ảnh nhận diện {info['label_vi']} ({cnn_conf * 100:.1f}%). "
-                f"Nhiệt độ ({cur_temp}°C), độ ẩm ({cur_hum}%) và ánh sáng ({cur_light} Lux) đang ổn định "
+                f"Nhiệt độ ({cur_temp}°C) và độ ẩm ({cur_hum}%) đang ổn định "
                 "→ cần kiểm tra thêm chế độ tưới đều và khả năng thoát nước luống Xà lách."
             )
     elif profile == "heat_pest":
@@ -316,11 +290,11 @@ def fuse_multimodal_diagnosis(
                 "→ nên kiểm tra trực tiếp mặt dưới lá xà lách tìm rệp muội."
             )
     else:  # healthy
-        if summary["sustained_high_humidity"] and summary["low_light_detected"]:
+        if summary["sustained_high_humidity"]:
             delta = -0.05
             reason = (
                 f"Lá xà lách hiện tại chưa có vết bệnh ({cnn_conf * 100:.1f}%), nhưng thời tiết đang "
-                f"ẩm ướt {cur_hum:.1f}% (≥{fungal_hum:.0f}%) kèm trời râm thiếu sáng ({cur_light:.0f} Lux) "
+                f"ẩm ướt {cur_hum:.1f}% (≥{fungal_hum:.0f}%) "
                 f"— cảnh báo sớm nguy cơ phát sinh nấm bệnh tại luống {crop_name}."
             )
             action = (
@@ -331,7 +305,7 @@ def fuse_multimodal_diagnosis(
             delta = 0.02
             reason = (
                 f"Cây đang phát triển khỏe mạnh bình thường ({cnn_conf * 100:.1f}%), các chỉ số "
-                f"nhiệt độ, độ ẩm và ánh sáng tại luống {crop_name} đều nằm trong ngưỡng lý tưởng."
+                f"nhiệt độ và độ ẩm tại luống {crop_name} đều nằm trong ngưỡng lý tưởng."
             )
 
     final_conf = _clamp(cnn_conf + delta, 0.05, 0.99)
@@ -347,7 +321,6 @@ def fuse_multimodal_diagnosis(
         "env_snapshot": {
             "temperature": cur_temp,
             "humidity": cur_hum,
-            "light_level": cur_light,
         },
         "env_window_summary": summary,
         "multimodal_reason": reason,

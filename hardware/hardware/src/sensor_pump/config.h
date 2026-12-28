@@ -15,11 +15,9 @@
 #define RELAY_PIN             4     // Chân điều khiển Relay máy bơm
 #define DHT_PIN               5     // Chân DATA của DHT22
 #define SOIL_PIN              6     // Chân AOUT của cảm biến đất v2.0.0
-#define LDR_PIN               2     // Chân ADC cảm biến ánh sáng LDR (ADC1_CH1 trên ESP32-S3)
 
 #define DHTTYPE               DHT22
 #define RELAY_ACTIVE_LOW      false // Đổi thành false nếu Relay kích mức HIGH
-#define LDR_INVERTED          false // Đổi thành true nếu module LDR cho ADC cao khi trời tối
 
 // ============================================================
 // 3. HIỆU CHUẨN CẢM BIẾN ĐỘ ẨM ĐẤT (ADC 12-BIT: 0 - 4095)

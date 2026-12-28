@@ -20,8 +20,6 @@ class AreaCreateInput(BaseModel):
     custom_max_temp: Optional[float] = Field(default=None, ge=-40, le=85)
     custom_min_humidity: Optional[float] = Field(default=None, ge=0, le=100)
     custom_max_humidity: Optional[float] = Field(default=None, ge=0, le=100)
-    custom_min_light: Optional[float] = Field(default=None, ge=0)
-    custom_max_light: Optional[float] = Field(default=None, ge=0)
     custom_fungal_humidity_threshold: Optional[float] = Field(default=None, ge=0, le=100)
 
 
@@ -33,6 +31,4 @@ class AreaUpdateInput(BaseModel):
     custom_max_temp: Optional[float] = Field(default=None, ge=-40, le=85)
     custom_min_humidity: Optional[float] = Field(default=None, ge=0, le=100)
     custom_max_humidity: Optional[float] = Field(default=None, ge=0, le=100)
-    custom_min_light: Optional[float] = Field(default=None, ge=0)
-    custom_max_light: Optional[float] = Field(default=None, ge=0)
     custom_fungal_humidity_threshold: Optional[float] = Field(default=None, ge=0, le=100)

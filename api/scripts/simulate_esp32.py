@@ -21,19 +21,14 @@ client.connect(MQTT_BROKER, MQTT_PORT, 60)
 print(f"Bắt đầu giả lập NodeMCU v2.0.0 gửi dữ liệu lên {MQTT_BROKER}:{MQTT_PORT} (Topic: {MQTT_TOPIC})...")
 try:
     while True:
-        # Tạo dữ liệu ngẫu nhiên mô phỏng cảm biến ngoài trời (DHT22 + Quang trở LDR)
+        # Tạo dữ liệu ngẫu nhiên mô phỏng cảm biến ngoài trời (DHT22 + Cảm biến đất)
         payload = {
             "device_id": "NODEMCU-LETTUCE-01",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "device_token": DEVICE_INGEST_TOKEN,
             "temperature": round(random.uniform(25.0, 32.0), 1),
             "humidity": round(random.uniform(60.0, 85.0), 1),
-            "light_level": round(random.uniform(15000.0, 35000.0), 0),
             "soil_moisture": round(random.uniform(40.0, 75.0), 1),
-            "pH": round(random.uniform(5.5, 7.5), 1),
-            "nitrogen": random.randint(80, 150),
-            "phosphorus": random.randint(30, 60),
-            "potassium": random.randint(100, 200),
         }
         
         # Gửi gói tin lên MQTT

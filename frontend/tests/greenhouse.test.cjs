@@ -1,16 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-test('garden area threshold validation enforces min <= max for temperature, humidity, light', () => {
+test('garden area threshold validation enforces min <= max for temperature and humidity', () => {
   function validateThresholds(payload) {
     if (payload.custom_min_temp != null && payload.custom_max_temp != null && payload.custom_min_temp > payload.custom_max_temp) {
       throw new Error('Nhiệt độ tối thiểu phải nhỏ hơn hoặc bằng nhiệt độ tối đa.');
     }
     if (payload.custom_min_humidity != null && payload.custom_max_humidity != null && payload.custom_min_humidity > payload.custom_max_humidity) {
       throw new Error('Độ ẩm tối thiểu phải nhỏ hơn hoặc bằng độ ẩm tối đa.');
-    }
-    if (payload.custom_min_light != null && payload.custom_max_light != null && payload.custom_min_light > payload.custom_max_light) {
-      throw new Error('Ánh sáng tối thiểu phải nhỏ hơn hoặc bằng ánh sáng tối đa.');
     }
     return true;
   }
@@ -27,11 +24,6 @@ test('garden area threshold validation enforces min <= max for temperature, humi
   assert.throws(() => {
     validateThresholds({ custom_min_humidity: 90, custom_max_humidity: 60 });
   }, /Độ ẩm tối thiểu/);
-
-  // Invalid light
-  assert.throws(() => {
-    validateThresholds({ custom_min_light: 50000, custom_max_light: 10000 });
-  }, /Ánh sáng tối thiểu/);
 });
 
 test('garden name and area_id sanitation', () => {

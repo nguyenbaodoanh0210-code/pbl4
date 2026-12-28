@@ -31,7 +31,6 @@ class IrrigationRules(BaseModel):
     allowed_start: str | None = None
     allowed_end: str | None = None
     max_temperature_c: float | None = Field(default=None, ge=-40, le=85)
-    max_light_lux: float | None = Field(default=None, ge=0, le=200000)
 
     @model_validator(mode="after")
     def check_policy(self):

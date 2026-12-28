@@ -49,7 +49,6 @@ export function renderPumpControlCard(garden) {
     input('cooldown_seconds', 'Khoảng nghỉ (giây)', 600, 60, 86400) +
     input('max_daily_seconds', 'Ngân sách tưới / 24 giờ (giây)', 600, 1, 3600) +
     input('max_temperature_c', 'Giới hạn nhiệt độ khi tưới (°C, tùy chọn)', '', -40, 85, false) +
-    input('max_light_lux', 'Giới hạn ánh sáng (lux, tùy chọn)', '', 0, 200000, false) +
     '<label>Từ giờ<input type="time" name="allowed_start" value="' + esc(r.allowed_start || '') + '"></label>' +
     '<label>Đến giờ<input type="time" name="allowed_end" value="' + esc(r.allowed_end || '') + '"></label>' +
     input('latitude', 'Vĩ độ vườn', '', -90, 90, false) +
@@ -70,7 +69,7 @@ export function renderPumpControlCard(garden) {
     (weather?.available ? '<p class="tiny"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · Cập nhật ' + formatDate(weather.fetched_at) + '</p>' +
       '<p>Hiện tại ngoài trời: ' + fmt(weather.current?.temperature_2m, 1) + ' °C · Ẩm ' + fmt(weather.current?.relative_humidity_2m, 0) + '%</p>' +
       weather.days.map(d => '<p>' + esc(d.date) + ': ' + fmt(d.min_temperature_c, 1) + '–' + fmt(d.max_temperature_c, 1) + ' °C · Mưa ' + fmt(d.rain_probability_pct, 0) + '% / ' + fmt(d.rain_mm, 1) + ' mm</p>').join('') +
-      '<p class="tiny">Dự báo khu vực; số đo trong vườn hiển thị ở bảng cảm biến. Không suy ra mưa từ lux.</p>' :
+      '<p class="tiny">Dự báo khu vực; số đo trong vườn hiển thị ở bảng cảm biến.</p>' :
       '<p class="tiny">' + esc(weather?.reason || 'Nhập tọa độ trong cấu hình để xem dự báo.') + '</p>') +
     '<details><summary>Lệnh điều khiển gần đây</summary>' +
     logs.slice(0, 10).map(l => '<p>' + formatDate(l.created_at) + ' · ' + esc(l.action) + ' · ' + esc(l.ack_status) + '<br>' + esc(l.reason || '') + '</p>').join('') +

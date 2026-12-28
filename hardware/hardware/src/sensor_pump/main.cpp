@@ -6,13 +6,6 @@
 #include "addons/RTDBHelper.h"
 #include "config.h"
 
-#ifndef LDR_PIN
-  #define LDR_PIN 2
-#endif
-#ifndef LDR_INVERTED
-  #define LDR_INVERTED false
-#endif
-
 DHT dht(DHT_PIN, DHTTYPE);
 
 FirebaseData fbdo;
@@ -40,7 +33,6 @@ bool appResetCmd         = false;
 float soilMoisture       = 50.0;
 float temperatureC       = 25.0;
 float airHumidity        = 60.0;
-float lightLux           = 0.0;
 bool  dhtValid           = false;
 int   dhtFailCount       = 0;
 
@@ -186,12 +178,6 @@ void readAllSensors(unsigned long now, bool allowDhtRead = true) {
   int rawSoil = readAdcAverage(SOIL_PIN);
   soilMoisture = constrain((float)map(rawSoil, SOIL_DRY_RAW, SOIL_WET_RAW, 0, 100), 0.0f, 100.0f);
 
-  int rawLdr = readAdcAverage(LDR_PIN, 10);
-  if (LDR_INVERTED) {
-    rawLdr = 4095 - rawLdr;
-  }
-  lightLux = (float)rawLdr * (60000.0f / 4095.0f);
-
   // Chỉ đọc DHT22 khi đủ chu kỳ >= 2.5s và không xen ngang tác vụ mạng
   if (allowDhtRead && (now - lastDhtReadTime >= DHT_READ_MS)) {
     lastDhtReadTime = now;
@@ -222,9 +208,9 @@ void updateStatus(const String& msg, const String& reasonCode, bool isAlert = fa
     currentReasonCode = reasonCode;
     currentAlertFlag  = isAlert;
     statusChanged     = true;
-    Serial.printf("[STATUS%s][%s] %s | Dat: %.1f%% | Nhiet: %.1fC | AmKK: %.1f%% | Sang: %d Lux | Bom: %s\n",
+    Serial.printf("[STATUS%s][%s] %s | Dat: %.1f%% | Nhiet: %.1fC | AmKK: %.1f%% | Bom: %s\n",
                   isAlert ? "!" : "", reasonCode.c_str(), msg.c_str(), soilMoisture, temperatureC,
-                  airHumidity, (int)lightLux, pumpIsOn ? "ON" : "OFF");
+                  airHumidity, pumpIsOn ? "ON" : "OFF");
   }
 }
 
@@ -304,7 +290,6 @@ void pushSensorsAndStatusToFirebase(unsigned long now) {
   sensorJson.set("soilMoisture", round(soilMoisture * 10.0) / 10.0);
   sensorJson.set("temperature",  round(temperatureC * 10.0) / 10.0);
   sensorJson.set("airHumidity",  round(airHumidity * 10.0) / 10.0);
-  sensorJson.set("lightLux",     (int)lightLux);
   sensorJson.set("lastUpdated",  serverTs);
   sensorJson.set("dhtValid",     dhtValid);
 

@@ -1,6 +1,6 @@
 /**
  * Frontend MVC — History & Analytics View
- * Synchronized with ESP32-S3 sensors (DHT22 + Soil Moisture + LDR Light)
+ * Synchronized with ESP32-S3 sensors (DHT22 + Soil Moisture)
  * and MQTT pump watering history (smart_garden/<gh_id>/history).
  */
 
@@ -33,12 +33,11 @@ export function renderHistoryView() {
     );
   }
 
-  const allSensorLogs = state.logs[sensor.device_id] || [];
   const rows = getPeriodLogs(sensor);
   const latest = latestReading(sensor.device_id);
   const metricDef = OUTDOOR_METRICS.find((x) => x[0] === state.metric) || OUTDOOR_METRICS[0];
   const [metricKey, metricLabel, metricUnit, , sensorCaption] = metricDef;
-  const decimals = metricKey === 'light_level' ? 0 : 1;
+  const decimals = 1;
   const values = rows
     .map((x) => x[metricKey])
     .filter((x) => x != null && Number.isFinite(Number(x)))
@@ -51,11 +50,6 @@ export function renderHistoryView() {
   const latestVal =
     tailVal != null && Number.isFinite(Number(tailVal)) ? tailVal : latest?.[metricKey];
   const latestValid = latestVal != null && Number.isFinite(Number(latestVal));
-  const noSensorHardware =
-    metricKey === 'light_level' &&
-    !allSensorLogs.some(
-      (item) => item.light_level != null && Number.isFinite(Number(item.light_level))
-    );
   const lockedError = Boolean(deviceStatus?.lockedError ?? deviceStatus?.locked_error);
   const stale = isSensorStale(sensor, latest);
   const devPillLabel = !sensor.is_online || stale
@@ -82,9 +76,7 @@ export function renderHistoryView() {
         '<button type="button" class="chip ' + (state.metric === x[0] ? 'selected' : '') + '" data-metric="' + x[0] + '">' + esc(x[1]) + '</button>'
     ).join('') +
     '</div>' +
-    (noSensorHardware
-      ? '<div class="card empty empty-state">Chưa lắp cảm biến ánh sáng cho thiết bị này.</div>'
-      : rows.length
+    (rows.length
         ? '<div class="card chart-card">' +
           '<div class="card-title">' + esc(metricLabel) + ' <span class="tiny">· ' + esc(sensorCaption) + '</span></div>' +
           '<div class="tiny">' + formatDate(rows[0].timestamp) + ' — ' + formatDate(rows.at(-1).timestamp) + '</div>' +

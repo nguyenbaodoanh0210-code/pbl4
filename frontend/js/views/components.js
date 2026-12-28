@@ -22,8 +22,6 @@ const METRIC_ICONS = {
     '<rect x="9" y="2" width="6" height="14" rx="3"/><circle cx="12" cy="18" r="4"/><path d="M12 8v10"/><circle cx="12" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
   humidity:
     '<path d="M12 2c-1.7 2.3-4.2 5.2-4.2 7.7a4.2 4.2 0 0 0 8.4 0C16.2 7.2 13.7 4.3 12 2Z"/><path d="M5.3 13.5c-1.2 1.6-2.3 3.1-2.3 4.4a2.3 2.3 0 0 0 4.6 0c0-1.3-1.1-2.8-2.3-4.4ZM18.7 13.5c-1.2 1.6-2.3 3.1-2.3 4.4a2.3 2.3 0 0 0 4.6 0c0-1.3-1.1-2.8-2.3-4.4Z"/>',
-  light_level:
-    '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.8 4.8l1.6 1.6M17.6 17.6l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.8 19.2l1.6-1.6M17.6 6.4l1.6-1.6"/>',
   soil_moisture:
     '<path d="M12 2.5C9.5 6 6 10 6 14.5a6 6 0 0 0 12 0C18 10 14.5 6 12 2.5Z"/><path d="M9 15.5a3 3 0 0 0 3 3"/>',
 };
@@ -165,7 +163,7 @@ export function renderPumpLogItem(log) {
 export function metricCard(metricDef, value, thresholds, hasLatest = false, hasSensorData = true) {
   const [key, title, unit, iconName, sensorCaption] = metricDef;
   const status = evaluateMetricStatus(key, value, thresholds, hasLatest, hasSensorData);
-  const decimals = key === 'light_level' ? 0 : 1;
+  const decimals = 1;
   const badgeClass =
     status.level === 'danger' ? 'error' : status.level === 'warning' ? 'pending' : '';
   return (
@@ -182,7 +180,7 @@ export function metricCard(metricDef, value, thresholds, hasLatest = false, hasS
 
 export function drawTrendChart(rows, metricDef) {
   const [key, title] = metricDef;
-  const decimals = key === 'light_level' ? 0 : 1;
+  const decimals = 1;
   const valid = rows.filter((x) => x[key] != null && Number.isFinite(Number(x[key])));
   if (valid.length < 2) {
     return '<div class="empty">Cần ít nhất hai điểm đo để vẽ biểu đồ xu hướng.</div>';

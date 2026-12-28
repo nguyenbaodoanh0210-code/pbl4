@@ -1,6 +1,6 @@
 /**
  * Frontend MVC — View 1: Environment Dashboard (Giao diện Giám sát Môi trường)
- * Displays real-time ESP32-S3 metrics (DHT22 Temp/Humidity + Soil Moisture + LDR Light),
+ * Displays real-time ESP32-S3 metrics (DHT22 Temp/Humidity + Soil Moisture),
  * inline Analytics trend chart, and outdoor Water Pump control (Manual & 4-tier Auto).
  */
 
@@ -189,12 +189,11 @@ function renderPumpControlCard(garden) {
 }
 
 function renderInlineAnalyticsCard(device) {
-  const allSensorLogs = device ? (state.logs[device.device_id] || []) : [];
   const rows = getPeriodLogs(device);
   const latest = device ? latestReading(device.device_id) : null;
   const metricDef = OUTDOOR_METRICS.find((m) => m[0] === state.metric) || OUTDOOR_METRICS[0];
   const [metricKey, metricLabel, metricUnit] = metricDef;
-  const decimals = metricKey === 'light_level' ? 0 : 1;
+  const decimals = 1;
   const values = rows
     .map((r) => r[metricKey])
     .filter((v) => v != null && Number.isFinite(Number(v)))
@@ -205,11 +204,6 @@ function renderInlineAnalyticsCard(device) {
   const latestVal =
     tailVal != null && Number.isFinite(Number(tailVal)) ? tailVal : latest?.[metricKey];
   const latestValid = latestVal != null && Number.isFinite(Number(latestVal));
-  const noSensorHardware =
-    metricKey === 'light_level' &&
-    !allSensorLogs.some(
-      (item) => item.light_level != null && Number.isFinite(Number(item.light_level))
-    );
 
   return (
     '<section class="card analytics-card">' +
@@ -228,9 +222,7 @@ function renderInlineAnalyticsCard(device) {
         '<button type="button" class="chip ' + (state.metric === m[0] ? 'selected' : '') + '" data-metric="' + m[0] + '">' + esc(m[1]) + '</button>'
     ).join('') +
     '</div>' +
-    (noSensorHardware
-      ? '<div class="empty">Chưa lắp cảm biến ánh sáng cho thiết bị này.</div>'
-      : rows.length
+    (rows.length
         ? '<div class="tiny">' + formatDate(rows[0].timestamp) + ' — ' + formatDate(rows.at(-1).timestamp) + ' (' + rows.length + ' điểm đo)</div>' +
           drawTrendChart(rows, metricDef) +
           '<div class="analytics-stats">' +
@@ -259,10 +251,6 @@ export function renderDashboardView() {
 
   const sensor = activeSensorDevice();
   const latest = sensor ? latestReading(sensor.device_id) : null;
-  const allSensorLogs = sensor ? (state.logs[sensor.device_id] || []) : [];
-  const hasLightData = allSensorLogs.some(
-    (item) => item.light_level != null && Number.isFinite(Number(item.light_level))
-  );
   const area = areaForDevice(sensor);
   const thresholds = area?.effective_thresholds || null;
   const cropSummary = thresholds
@@ -278,9 +266,9 @@ export function renderDashboardView() {
 
     '<section class="dashboard-overview">' +
     '<div class="section-heading"><h2>Thông số môi trường thời gian thực</h2><span>' + cropSummary + ' · ' + formatDate(latest?.timestamp) + '</span></div>' +
-    '<div class="metric-grid metric-grid-4">' +
+    '<div class="metric-grid metric-grid-3">' +
     OUTDOOR_METRICS.map((m) =>
-      metricCard(m, latest?.[m[0]], thresholds, Boolean(latest), m[0] === 'light_level' ? hasLightData : true)
+      metricCard(m, latest?.[m[0]], thresholds, Boolean(latest), true)
     ).join('') +
     '</div>' +
     '</section>' +

@@ -91,7 +91,6 @@ def serialize_camera_log(item: CameraLog) -> dict:
         "recommended_action": item.recommended_action,
         "temperature_at_capture": item.temperature_at_capture,
         "humidity_at_capture": item.humidity_at_capture,
-        "light_at_capture": item.light_at_capture,
         "env_window_summary": item.env_window_summary or {},
         "model_version": item.model_version,
         "status": item.status,
@@ -208,7 +207,6 @@ def _fetch_sensor_context(
             "timestamp": row.timestamp.isoformat() if row.timestamp else None,
             "temperature": row.temperature,
             "humidity": row.humidity,
-            "light_level": row.light_level,
         }
         for row in history_logs
     ]
@@ -271,7 +269,7 @@ def run_camera_diagnosis(
                 (UPLOAD_DIR / filename).unlink(missing_ok=True)
                 raise HTTPException(status_code=503, detail=str(exc)) from None
 
-        # 2. Fetch DHT22 + LDR Light context & outdoor crop thresholds
+        # 2. Fetch DHT22 sensor context & outdoor crop thresholds
         thresholds = resolve_effective_thresholds(db, area=area, greenhouse=greenhouse)
         latest_sensor, env_history = _fetch_sensor_context(
             db,
@@ -283,7 +281,6 @@ def run_camera_diagnosis(
             {
                 "temperature": latest_sensor.temperature,
                 "humidity": latest_sensor.humidity,
-                "light_level": latest_sensor.light_level,
             }
             if latest_sensor is not None
             else None
@@ -318,7 +315,6 @@ def run_camera_diagnosis(
             recommended_action=fused["recommended_action"],
             temperature_at_capture=fused["env_snapshot"]["temperature"],
             humidity_at_capture=fused["env_snapshot"]["humidity"],
-            light_at_capture=fused["env_snapshot"]["light_level"],
             env_window_summary=fused["env_window_summary"],
             model_version=fused["model_version"],
             status="NEW",

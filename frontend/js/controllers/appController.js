@@ -418,7 +418,7 @@ async function handleIrrigationConfig(event) {
     allowed_start: fields.allowed_start || null, allowed_end: fields.allowed_end || null };
   for (const key of ['start_below_pct', 'stop_at_pct', 'base_run_seconds', 'max_run_seconds',
     'cooldown_seconds', 'max_daily_seconds', 'latitude', 'longitude', 'max_temperature_c',
-    'max_light_lux', 'hot_day_c', 'morning_multiplier', 'rainy_evening_multiplier']) {
+    'hot_day_c', 'morning_multiplier', 'rainy_evening_multiplier']) {
     rules[key] = fields[key] === '' ? null : Number(fields[key]);
   }
   state.pumpBusy = true;
@@ -833,8 +833,6 @@ async function handleAreaSubmit(event) {
     custom_max_temp: numOrNull(values.custom_max_temp),
     custom_min_humidity: numOrNull(values.custom_min_humidity),
     custom_max_humidity: numOrNull(values.custom_max_humidity),
-    custom_min_light: numOrNull(values.custom_min_light),
-    custom_max_light: numOrNull(values.custom_max_light),
     custom_fungal_humidity_threshold: numOrNull(values.custom_fungal_humidity_threshold),
   };
 
@@ -865,10 +863,6 @@ async function handleAreaSubmit(event) {
   }
   if (payload.custom_min_humidity !== null && payload.custom_max_humidity !== null && payload.custom_min_humidity > payload.custom_max_humidity) {
     showError('Độ ẩm tối thiểu phải nhỏ hơn hoặc bằng độ ẩm tối đa.');
-    return;
-  }
-  if (payload.custom_min_light !== null && payload.custom_max_light !== null && payload.custom_min_light > payload.custom_max_light) {
-    showError('Ánh sáng tối thiểu phải nhỏ hơn hoặc bằng ánh sáng tối đa.');
     return;
   }
 

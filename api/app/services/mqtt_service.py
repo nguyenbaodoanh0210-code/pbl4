@@ -1,4 +1,4 @@
-"""MQTT telemetry ingestion service for NodeMCU v2.0.0 (DHT22 + LDR Light)."""
+"""MQTT telemetry ingestion service for ESP32-S3 (DHT22 + Soil Moisture)."""
 
 from datetime import datetime, timedelta, timezone
 import hmac
@@ -59,12 +59,11 @@ def _check_abnormal_environment(
     sensor_log: SensorLog,
     thresholds: dict,
 ) -> dict:
-    """Detect abnormal DHT22/light conditions, create ENV_ALERT notification, and trigger ESP32-CAM."""
+    """Detect abnormal DHT22 conditions, create ENV_ALERT notification, and trigger ESP32-CAM."""
     reasons: list[str] = []
     severity = "WARNING"
 
     fungal_hum = float(thresholds["fungal_humidity_threshold"])
-    fungal_light = float(thresholds["fungal_light_threshold"])
     duration_min = int(thresholds["fungal_duration_minutes"])
 
     # Inspect recent sensor window to detect sustained high humidity (>85%)
@@ -87,21 +86,11 @@ def _check_abnormal_environment(
         and sensor_log.humidity >= fungal_hum
         and (len(high_hum_samples) >= 2 or len(recent_logs) == 1)
     )
-    low_light = sensor_log.light_level is not None and sensor_log.light_level <= fungal_light
 
-    if sustained_high_hum and low_light:
+    if sustained_high_hum:
         severity = "CRITICAL"
         reasons.append(
-            f"Độ ẩm không khí cao ({sensor_log.humidity:.1f}% ≥ {fungal_hum:.0f}%) kèm ánh sáng yếu "
-            f"({sensor_log.light_level:.0f} Lux ≤ {fungal_light:.0f} Lux) — nguy cơ nấm bệnh cao"
-        )
-    elif sustained_high_hum:
-        reasons.append(
             f"Độ ẩm không khí vượt ngưỡng cảnh báo nấm bệnh ({sensor_log.humidity:.1f}% ≥ {fungal_hum:.0f}%)"
-        )
-    elif low_light:
-        reasons.append(
-            f"Cường độ ánh sáng thấp ({sensor_log.light_level:.0f} Lux ≤ {fungal_light:.0f} Lux)"
         )
 
     if sensor_log.temperature is not None:
@@ -202,13 +191,10 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
         raise ValueError(problem)
     temperature = _number(data, "temperature", ("temp", "Temperature"), -40, 85, required=True)
     humidity = _number(data, "humidity", ("hum", "Humidity"), 0, 100, required=True)
-    light_level = _number(
-        data, "light_level", ("light", "lux", "Light_Level"), 0, 200000, required=False
-    )
     soil_moisture = _number(
         data, "soil_moisture", ("moisture", "Soil_Moisture"), 0, 100, required=False
     )
-    # Removed sensors: ignore old pH/N/P/K payload fields; retain historical DB columns.
+    # Removed sensors: ignore old light_level/pH/N/P/K payload fields; retain historical DB columns.
 
     duplicate = (
         db.query(SensorLog)
@@ -228,7 +214,6 @@ def process_sensor_payload(payload: dict, db: Session, verify_token: bool = True
         timestamp=measured_at,
         temperature=temperature,
         humidity=humidity,
-        light_level=light_level,
         soil_moisture=soil_moisture,
     )
     db.add(new_log)

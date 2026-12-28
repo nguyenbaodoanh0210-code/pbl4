@@ -179,7 +179,7 @@ class SafetyTests(unittest.TestCase):
         from app.services.mqtt_service import process_sensor_payload
         data = dict(device_id="SAFETY-SENSOR", device_token="test-device-secret",
             timestamp=self.now.isoformat(), temperature=29, humidity=50,
-            light_level=2000, soil_moisture=30)
+            soil_moisture=30)
         with patch.object(svc, "publish_mqtt_json") as send:
             self.assertEqual(process_sensor_payload(data, self.db)["status"], "duplicate")
             data["timestamp"] = (self.now-timedelta(seconds=1)).isoformat()

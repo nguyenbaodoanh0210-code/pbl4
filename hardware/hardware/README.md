@@ -13,7 +13,7 @@ hardware/
     │   └── main.cpp            # ESP32-S3 Camera: nhận lệnh MQTT, chụp ảnh gửi FastAPI (/api/camera/diagnose)
     └── sensor_pump/
         ├── config.h            # Cấu hình Wi-Fi, MQTT, chân phần cứng, hiệu chuẩn đất & ngưỡng bơm 4 tầng
-        └── main.cpp            # ESP32-S3 Cảm biến (DHT22, Đất, LDR) + Máy bơm 4 tầng giao tiếp MQTT
+        └── main.cpp            # ESP32-S3 Cảm biến (DHT22, Đất) + Máy bơm 4 tầng giao tiếp MQTT
 ```
 
 ## Phân chia 2 mạch ESP32-S3
@@ -30,7 +30,6 @@ hardware/
   - Relay máy bơm: `GPIO 4` (`RELAY_ACTIVE_LOW = false`)
   - DHT22: `GPIO 5`
   - Cảm biến độ ẩm đất: `GPIO 6`
-  - Cảm biến ánh sáng LDR: `GPIO 2` (đổi trong `config.h` nếu cắm chân khác)
 - **MQTT Topics:**
   - Publish cảm biến (15s/lần): `smart_greenhouse/24T_Nhat1/sensors`
   - Subscribe lệnh bơm: `smart_garden/garden-outdoor-01/control`

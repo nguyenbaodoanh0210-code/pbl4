@@ -76,7 +76,7 @@ function authLayout(content) {
     ? 'Trở lại với khu vườn ngoài trời và những thông số bạn đang theo dõi.'
     : isRegister
       ? 'Bắt đầu theo dõi môi trường, tưới nước tự động và nhận diện sức khỏe cây trồng.'
-      : 'Theo dõi thời gian thực nhiệt độ, độ ẩm, ánh sáng và điều khiển bơm nước cho khu vườn của bạn.';
+      : 'Theo dõi thời gian thực nhiệt độ, độ ẩm và điều khiển bơm nước cho khu vườn của bạn.';
   return `<div class="auth-hero"><div class="auth-hero-copy"><h1>${title}</h1><p class="auth-hero-description">${description}</p></div><div class="auth-hero-footer"><span>Chăm vườn, an tâm.</span><a href="https://unsplash.com/photos/a-greenhouse-filled-with-lots-of-potted-plants-uSgwNO-_v2I" target="_blank" rel="noopener noreferrer">Ảnh vườn cây / Unsplash ↗</a></div></div><div class="auth-phone"><div class="auth-card">${content}</div></div>`;
 }
 

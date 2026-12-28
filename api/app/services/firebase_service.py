@@ -63,13 +63,11 @@ def _metrics_differ(
     temperature: float | None,
     humidity: float | None,
     soil_moisture: float | None,
-    light_level: float | None,
 ) -> bool:
     return not (
         _float_close(row.temperature, temperature)
         and _float_close(row.humidity, humidity)
         and _float_close(row.soil_moisture, soil_moisture)
-        and _float_close(row.light_level, light_level, tol=0.5)
     )
 
 
@@ -111,12 +109,11 @@ def _check_abnormal_environment(
     sensor_log: SensorLog,
     thresholds: dict,
 ) -> dict:
-    """Detect abnormal DHT22/light conditions and create ENV_ALERT without auto-capturing."""
+    """Detect abnormal DHT22 conditions and create ENV_ALERT without auto-capturing."""
     reasons: list[str] = []
     severity = "WARNING"
 
     fungal_hum = float(thresholds["fungal_humidity_threshold"])
-    fungal_light = float(thresholds["fungal_light_threshold"])
     duration_min = int(thresholds["fungal_duration_minutes"])
 
     window_start = sensor_log.timestamp - timedelta(minutes=duration_min)
@@ -138,21 +135,11 @@ def _check_abnormal_environment(
         and sensor_log.humidity >= fungal_hum
         and len(high_hum_samples) >= 2
     )
-    low_light = sensor_log.light_level is not None and sensor_log.light_level <= fungal_light
 
-    if sustained_high_hum and low_light:
+    if sustained_high_hum:
         severity = "CRITICAL"
         reasons.append(
-            f"Độ ẩm không khí cao ({sensor_log.humidity:.1f}% ≥ {fungal_hum:.0f}%) kèm ánh sáng yếu "
-            f"({sensor_log.light_level:.0f} Lux ≤ {fungal_light:.0f} Lux) — nguy cơ nấm bệnh cao"
-        )
-    elif sustained_high_hum:
-        reasons.append(
             f"Độ ẩm không khí vượt ngưỡng cảnh báo nấm bệnh ({sensor_log.humidity:.1f}% ≥ {fungal_hum:.0f}%)"
-        )
-    elif low_light:
-        reasons.append(
-            f"Cường độ ánh sáng thấp ({sensor_log.light_level:.0f} Lux ≤ {fungal_light:.0f} Lux)"
         )
 
     if sensor_log.temperature is not None:
@@ -248,7 +235,6 @@ def sync_firebase_sensors(
     temperature = _optional_float(sensors_data, ("temperature", "temp"), -40.0, 85.0)
     humidity = _optional_float(sensors_data, ("airHumidity", "humidity", "hum"), 0.0, 100.0)
     soil_moisture = _optional_float(sensors_data, ("soilMoisture", "soil_moisture"), 0.0, 100.0)
-    light_level = _optional_float(sensors_data, ("lightLux", "lightLevel", "light_level"), 0.0, 200000.0)
 
     if latest_db is not None:
         if temperature is None:
@@ -257,10 +243,8 @@ def sync_firebase_sensors(
             humidity = latest_db.humidity
         if soil_moisture is None:
             soil_moisture = latest_db.soil_moisture
-        if light_level is None:
-            light_level = latest_db.light_level
 
-    has_any_metric = any(v is not None for v in (temperature, humidity, soil_moisture, light_level))
+    has_any_metric = any(v is not None for v in (temperature, humidity, soil_moisture))
     if not has_any_metric:
         if device_changed:
             db.commit()
@@ -268,7 +252,7 @@ def sync_firebase_sensors(
 
     min_interval_sec = _sync_config()["sensor_min_interval_sec"]
     metrics_changed = latest_db is None or _metrics_differ(
-        latest_db, temperature, humidity, soil_moisture, light_level
+        latest_db, temperature, humidity, soil_moisture
     )
     ts_is_newer = has_numeric_ts and (
         latest_ts is None or (measured_at - latest_ts).total_seconds() >= min_interval_sec
@@ -292,7 +276,6 @@ def sync_firebase_sensors(
         timestamp=log_ts,
         temperature=temperature,
         humidity=humidity,
-        light_level=light_level,
         soil_moisture=soil_moisture,
     )
     db.add(new_log)

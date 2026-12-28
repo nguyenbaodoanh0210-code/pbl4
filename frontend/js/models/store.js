@@ -1,14 +1,13 @@
 /**
  * Frontend MVC — Model (Store & Domain Selectors)
  * Holds application state and pure selectors for outdoor garden telemetry,
- * NodeMCU v2.0.0 sensors (DHT22 + LDR Light), and Pump actuator controls.
+ * ESP32-S3 sensors (DHT22 + Soil Moisture), and Pump actuator controls.
  */
 
 export const OUTDOOR_METRICS = [
   ['temperature', 'Nhiệt độ không khí', '°C', 'temperature', 'Cảm biến DHT22'],
   ['humidity', 'Độ ẩm không khí', '%', 'humidity', 'Cảm biến DHT22'],
   ['soil_moisture', 'Độ ẩm đất', '%', 'soil_moisture', 'Cảm biến đất v2.0'],
-  ['light_level', 'Cường độ ánh sáng', 'Lux', 'light_level', 'Quang trở LDR'],
 ];
 
 export const PERIODS = [
@@ -28,8 +27,8 @@ export const PAGES = {
 };
 
 export const PAGE_DESCRIPTIONS = {
-  home: 'Theo dõi nhiệt độ, độ ẩm, ánh sáng và điều khiển tưới nước tự động cho khu vườn ngoài trời.',
-  history: 'Xem lại biểu đồ nhiệt độ, độ ẩm và ánh sáng theo từng khung giờ trong ngày.',
+  home: 'Theo dõi nhiệt độ, độ ẩm và điều khiển tưới nước tự động cho khu vườn ngoài trời.',
+  history: 'Xem lại biểu đồ nhiệt độ, độ ẩm không khí và độ ẩm đất theo từng khung giờ trong ngày.',
   greenhouses: 'Quản lý các luống trồng cây, ngưỡng thời tiết phù hợp và danh sách thiết bị trong vườn.',
   camera: 'Chụp ảnh lá cây trực tiếp qua camera để nhận diện sâu bệnh và nhận hướng dẫn điều trị.',
   advice: 'Lời khuyên chăm sóc và phác đồ điều trị cây trồng dựa trên thời tiết thực tế.',
@@ -279,9 +278,6 @@ export function evaluateMetricStatus(
   hasSensorData = true
 ) {
   if (value == null || !Number.isFinite(Number(value))) {
-    if (metricKey === 'light_level' && !hasSensorData) {
-      return { level: 'neutral', label: 'Chưa lắp cảm biến' };
-    }
     if (hasLatest && (metricKey === 'temperature' || metricKey === 'humidity')) {
       return { level: 'danger', label: 'Lỗi cảm biến DHT22' };
     }
@@ -315,13 +311,6 @@ export function evaluateMetricStatus(
     if (num >= fungal) return { level: 'danger', label: `Ẩm cao (≥ ${fmt(fungal, 0)}%) · Nguy cơ nấm` };
     if (num < minH) return { level: 'warning', label: `Không khí khô (< ${fmt(minH, 0)}%)` };
     return { level: 'ok', label: `Ổn định (${fmt(minH, 0)}–${fmt(fungal, 0)}%)` };
-  }
-  if (metricKey === 'light_level') {
-    const minL = t.fungal_light_threshold ?? t.min_light ?? 6000;
-    const maxL = t.max_light ?? 32000;
-    if (num < minL) return { level: 'warning', label: `Ánh sáng yếu (< ${fmt(minL, 0)} Lux)` };
-    if (num > maxL) return { level: 'warning', label: `Nắng gắt (> ${fmt(maxL, 0)} Lux)` };
-    return { level: 'ok', label: 'Ánh sáng phù hợp' };
   }
   return { level: 'ok', label: 'Ổn định' };
 }

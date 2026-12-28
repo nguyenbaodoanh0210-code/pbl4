@@ -43,7 +43,7 @@ with SessionLocal() as db:
     db.commit()
     for i in range(13):
         db.add(SensorLog(log_id=f"test-sensor-{i}", device_id="SENSOR-TEST", temperature=25,
-                        humidity=90, light_level=1000, soil_moisture=55,
+                        humidity=90, soil_moisture=55,
                         timestamp=datetime.now(timezone.utc)-timedelta(minutes=5*i)))
     db.commit()
 

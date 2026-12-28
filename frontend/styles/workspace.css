@@ -363,7 +363,7 @@ body:has(.app-shell:not(.auth-mode)) {
   .app-shell:not(.auth-mode) main { padding: 36px 32px 48px; }
   .app-shell:not(.auth-mode) .topbar { padding-inline: 32px; }
   .app-shell:not(.auth-mode) .page-title { font-size: 34px; }
-  .app-shell:not(.auth-mode) .metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app-shell:not(.auth-mode) .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .app-shell:not(.auth-mode) .notification-card {
     display: grid;
     grid-template-columns: 164px minmax(0, 1fr);

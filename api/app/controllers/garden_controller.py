@@ -35,7 +35,6 @@ def _validate_threshold_pairs(values: dict) -> None:
     pairs = (
         ("custom_min_temp", "custom_max_temp", "Nhiệt độ tối thiểu phải nhỏ hơn hoặc bằng tối đa"),
         ("custom_min_humidity", "custom_max_humidity", "Độ ẩm tối thiểu phải nhỏ hơn hoặc bằng tối đa"),
-        ("custom_min_light", "custom_max_light", "Ánh sáng tối thiểu phải nhỏ hơn hoặc bằng tối đa"),
     )
     for lo_key, hi_key, message in pairs:
         lo, hi = values.get(lo_key), values.get(hi_key)
@@ -54,8 +53,6 @@ def _serialize_area(db: Session, area: GreenhouseArea, greenhouse: Greenhouse) -
         "custom_max_temp": area.custom_max_temp,
         "custom_min_humidity": area.custom_min_humidity,
         "custom_max_humidity": area.custom_max_humidity,
-        "custom_min_light": area.custom_min_light,
-        "custom_max_light": area.custom_max_light,
         "custom_fungal_humidity_threshold": area.custom_fungal_humidity_threshold,
         "effective_thresholds": resolve_effective_thresholds(
             db, area=area, greenhouse=greenhouse
@@ -260,8 +257,6 @@ def create_area(
         custom_max_temp=body.custom_max_temp,
         custom_min_humidity=body.custom_min_humidity,
         custom_max_humidity=body.custom_max_humidity,
-        custom_min_light=body.custom_min_light,
-        custom_max_light=body.custom_max_light,
         custom_fungal_humidity_threshold=body.custom_fungal_humidity_threshold,
         created_at=now,
         updated_at=now,
@@ -299,8 +294,6 @@ def update_area(
         "custom_max_temp": changes.get("custom_max_temp", area.custom_max_temp),
         "custom_min_humidity": changes.get("custom_min_humidity", area.custom_min_humidity),
         "custom_max_humidity": changes.get("custom_max_humidity", area.custom_max_humidity),
-        "custom_min_light": changes.get("custom_min_light", area.custom_min_light),
-        "custom_max_light": changes.get("custom_max_light", area.custom_max_light),
     }
     _validate_threshold_pairs(merged)
 

@@ -181,8 +181,6 @@ def start_problem(db, item, rule, now):
         return "Độ ẩm đất đã đạt ngưỡng dừng"
     if rule.max_temperature_c is not None and latest.temperature > rule.max_temperature_c:
         return "Ngoài giới hạn nhiệt độ đã cấu hình"
-    if rule.max_light_lux is not None and latest.light_level > rule.max_light_lux:
-        return "Ngoài giới hạn ánh sáng đã cấu hình"
     clock = now.astimezone(ZoneInfo(rule.timezone)).strftime("%H:%M")
     if rule.allowed_start:
         inside = rule.allowed_start <= clock < rule.allowed_end if rule.allowed_start < rule.allowed_end else clock >= rule.allowed_start or clock < rule.allowed_end

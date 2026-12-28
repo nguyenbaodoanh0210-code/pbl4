@@ -2,7 +2,7 @@
  * Frontend MVC — View: ESP32-CAM Live Viewfinder & Multimodal Disease Diagnosis
  * Stage 4B Redesign: Places the ESP32-CAM embedded camera scanner at the center,
  * featuring an agricultural viewfinder HUD, laser sweep animation, instant capture trigger,
- * and multimodal AI diagnosis (CNN + DHT22 & LDR sensors).
+ * and multimodal AI diagnosis (CNN + DHT22 sensors).
  */
 
 import { cameraImageUrl } from '../models/apiClient.js';
@@ -83,7 +83,6 @@ function envSnapshot(ctx) {
   const fields = [
     ['Nhiệt độ', ctx.temperature, '°C'],
     ['Độ ẩm', ctx.humidity, '%'],
-    ['Ánh sáng', ctx.light_level, ' Lux'],
   ];
   const items = fields.map(([label, val, unit]) =>
     '<li><span class="env-label">' + label + '</span>' +

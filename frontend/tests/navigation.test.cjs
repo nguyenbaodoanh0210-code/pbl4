@@ -22,7 +22,7 @@ function setup(initial = '/') {
   const OUTDOOR_METRICS = [
     ['temperature', 'Nhiệt độ không khí', '°C'],
     ['humidity', 'Độ ẩm không khí', '%'],
-    ['light_level', 'Cường độ ánh sáng', 'Lux'],
+    ['soil_moisture', 'Độ ẩm đất', '%'],
   ];
   const PERIODS = [
     ['hour', 'Giờ'],

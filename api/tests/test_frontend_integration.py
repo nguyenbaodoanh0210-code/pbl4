@@ -160,7 +160,7 @@ class TestFrontendE2EWorkflow(unittest.TestCase):
             self.assertIsInstance(resp.json(), list)
 
     def test_03_dashboard_sensor_telemetry(self):
-        """Validates that telemetry provides the 3 outdoor metrics (DHT22 + LDR)."""
+        """Validates that telemetry provides the 3 outdoor metrics (DHT22 + Soil Moisture)."""
         devs_resp = self.client.get("/api/devices", headers=self.headers)
         sensor_nodes = [d for d in devs_resp.json() if d.get("device_type") in ("SENSOR_NODE", "SENSOR")]
         if sensor_nodes:
@@ -172,7 +172,8 @@ class TestFrontendE2EWorkflow(unittest.TestCase):
                 reading = data[0]
                 self.assertIn("temperature", reading)
                 self.assertIn("humidity", reading)
-                self.assertIn("light_level", reading)
+                self.assertIn("soil_moisture", reading)
+                self.assertNotIn("light_level", reading)
 
     def test_04_pump_actuator_controls(self):
         """Tests that pump control works and strictly rejects FAN."""

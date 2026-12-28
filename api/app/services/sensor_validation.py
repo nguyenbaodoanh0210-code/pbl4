@@ -5,9 +5,9 @@ import math
 MAX_AGE_SECONDS = 120
 MAX_FUTURE_SECONDS = 5
 STUCK_WINDOW_SECONDS = 600
-FIELDS = ("temperature", "humidity", "soil_moisture", "light_level")
+FIELDS = ("temperature", "humidity", "soil_moisture")
 RANGES = {"temperature": (-40, 85), "humidity": (0, 100),
-          "soil_moisture": (0, 100), "light_level": (0, 200000)}
+          "soil_moisture": (0, 100)}
 
 
 def utc(value):
